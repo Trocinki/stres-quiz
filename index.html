@@ -51,17 +51,18 @@
   Store.onConnected(ok => document.getElementById("conn").classList.toggle("off", !ok));
 
   let state = null, shownKey = null, buttons = [], savedEl = null, viewQ = null, hadView = false;
-  let prof = firstProf, hiddenText = null, myName = null, nameUi = null;
+  let prof = firstProf, myName = null, nameUi = null, removedMe = false;
   Store.on("state", s => { state = s; render(); });
   function refreshMe() {
     if (!prof) return;
-    myName = QuizProfile(prof, pid, hiddenText);
+    myName = QuizProfile(prof, pid);
     meEl.className = "me av c" + myName.color; meEl.textContent = myName.initials; meEl.title = myName.name;
     if (nameUi) paintName();
   }
   let nameTries = 0;
   Store.on("names/" + pid, v => {
     if (v == null) {   // np. po „wyczyść wyniki”
+      if (removedMe) return;                                       // prowadzący usunął ten telefon z listy – nie dopisujemy się sami
       if (!prof) { prof = QuizRandomProfile(); refreshMe(); }   // wybór nicku/koloru działa od razu, nawet zanim baza odpowie
       if (nameTries++ < 3) {                                       // bez pętli, gdyby baza odrzucała zapis
         Store.setIfAbsent("players/" + pid, Date.now());
@@ -73,7 +74,23 @@
     if (nameUi && document.activeElement === nameUi.input) return;   // nie przeszkadzamy w pisaniu
     prof = v; refreshMe();
   });
-  Store.on("hidden/" + pid, h => { hiddenText = h; refreshMe(); });
+  // prowadzący usunął gracza (np. duplikat): telefon pokazuje „Dołącz ponownie” zamiast quizu
+  Store.on("removed/" + pid, r => { const was = removedMe; removedMe = r === true; if (was !== removedMe) { shownKey = null; render(); } });
+  function rejoin() {
+    try { localStorage.removeItem("quizPid"); } catch (e) {}
+    const u = new URL(location.href); u.searchParams.delete("pid");
+    location.replace(u.toString());
+  }
+  function renderRemoved() {
+    progress.textContent = ""; pbar.style.width = "0";
+    const w = el("div", "waiting removed rise");
+    w.appendChild(el("h1", null, "Nie ma Cię na liście"));
+    w.appendChild(el("p", null, "Prowadzący usunął ten nick z listy graczy. Zwykle dlatego, że quiz był otwarty drugi raz, np. w innej przeglądarce."));
+    w.appendChild(el("p", null, "Jeśli grasz na tym urządzeniu, kliknij niżej. Dostaniesz nowy nick."));
+    const b = el("button", "btn go rejoin", "Dołącz ponownie"); b.type = "button"; b.onclick = rejoin;
+    w.appendChild(b);
+    view.appendChild(w);
+  }
 
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   const quizQs = Q.filter(q => q.type === "quiz");
@@ -87,11 +104,12 @@
     const cur = state ? Q[state.q] : null;
     // w odsłonięciu i na końcu widok zależy od odpowiedzi zapisanych w bazie, więc wchodzą do klucza
     const extra = phase === "reveal" && cur ? String(myAns[cur.id]) : (phase === "end" || phase === "podium") ? String(myPoints()) : "";
-    const key = phase + ":" + (state ? state.q : "") + ":" + extra;
+    const key = (removedMe ? "removed:" : "") + phase + ":" + (state ? state.q : "") + ":" + extra;
     if (key === shownKey) return;      // nic się nie zmieniło, nie przerysowujemy (animacje nie skaczą)
     shownKey = key;
     const wasShown = hadView; hadView = true;
     view.innerHTML = ""; nameUi = null; viewQ = null; buttons = [];
+    if (removedMe) return renderRemoved();
     if (phase === "lobby") return renderWait();
     if (phase === "end" || phase === "podium") return renderEnd(phase === "podium");
     const q = Q[state.q];
@@ -285,15 +303,13 @@
   }
   function paintName() {
     if (!nameUi || !prof) return;
-    const p = myName || QuizProfile(prof, pid, hiddenText);
+    const p = myName || QuizProfile(prof, pid);
     nameUi.av.className = "av big c" + p.color; nameUi.av.textContent = p.initials;
     nameUi.nm.textContent = p.name; nameUi.nm.className = "f" + p.font;
     if (document.activeElement !== nameUi.input) nameUi.input.value = prof.n || "";
     nameUi.swatches.forEach((b, i) => { b.classList.toggle("on", i === p.color); b.setAttribute("aria-pressed", i === p.color); });
     nameUi.cdot.className = "cdot c" + p.color; nameUi.cname.textContent = "Teraz: " + QuizColorName(p.color);
     nameUi.fonts.forEach((b, i) => { b.classList.toggle("on", i === (prof.f | 0)); b.setAttribute("aria-pressed", i === (prof.f | 0)); });
-    if (p.hidden) nameUi.msg.textContent = "Prowadzący ukrył ten nick na ekranie. Wpisz inny.";
-    else if (/ukrył/.test(nameUi.msg.textContent)) nameUi.msg.textContent = "";
   }
 
   function renderWait() {

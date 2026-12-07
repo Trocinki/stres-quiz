@@ -47,12 +47,13 @@
   const KEYS = "ABCDEF";
   const ICON_OK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const ICON_LOCK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  const ICON_X = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>';
   const ARROW = '<svg viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h32M27 5l8 7-8 7"/></svg>';
   const $ = id => document.getElementById(id);
   const stage = $("stage");
   const studentUrl = location.href.split("?")[0].split("#")[0].replace(/host\.html$/, "");
   let state = { phase: "lobby", q: 0 };
-  let answers = {}, times = {}, opened = {}, names = {}, hidden = {}, playerMap = {}, players = 0, shownKey = null, ui = null;
+  let answers = {}, times = {}, opened = {}, names = {}, playerMap = {}, players = 0, shownKey = null, ui = null;
 
   const quizQs = Q.filter(q => q.type === "quiz");
   // jeśli któreś pytanie ma pole "piece", elementy schematu odsłaniają tylko pytania z tym polem;
@@ -79,7 +80,7 @@
       if (k < 1) requestAnimationFrame(step);
     })(t0);
   }
-  const prof = pid => QuizProfile(names[pid], pid, hidden[pid]);
+  const prof = pid => QuizProfile(names[pid], pid);
   function avatar(pid, cls) {
     const n = prof(pid);
     const a = el("span", "av c" + n.color + (cls ? " " + cls : ""), n.initials);
@@ -106,7 +107,6 @@
     Store.on("opened", o => { opened = o || {}; });
     Store.on("state", s => { state = s || { phase: "lobby", q: 0 }; if (state.phase === "reveal" && Q[state.q]) revealed.add(Q[state.q].id); render(); });
     Store.on("names", n => { names = n || {}; updateLobby(); });
-    Store.on("hidden", h => { hidden = h || {}; updateLobby(); });
     Store.on("players", p => {
       playerMap = p || {};
       const n = Object.keys(playerMap).length, changed = n !== players;
@@ -209,13 +209,18 @@
     armed = false; $("reset").textContent = "wyczyść wyniki";
     await setState({ phase: "lobby", q: 0, qid: "" });
     revealed.clear();
-    await Promise.all(["answers", "times", "opened", "players", "names", "hidden"].map(k => Store.remove(k)));
+    await Promise.all(["answers", "times", "opened", "players", "names", "removed"].map(k => Store.remove(k)));
   }
   $("next").onclick = next;
   $("back").onclick = back;
   $("reset").onclick = reset;
   document.addEventListener("keydown", e => {
     if (e.target.tagName === "INPUT") return;
+    if (modal) {   // okno potwierdzenia: tylko Esc (anuluj); strzałki i spacja nie przełączają quizu
+      if (e.key === "Escape") { e.preventDefault(); closeModal(); }
+      else if (e.key !== "Tab" && e.key !== "Enter") e.preventDefault();
+      return;
+    }
     if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); next(); }
     if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); back(); }
   });
@@ -279,15 +284,15 @@
       let c = ui.chipMap[pid];
       if (!c) {
         c = el("button", "chip pop-in"); ui.chipMap[pid] = c; ui.chips.appendChild(c);
-        c.title = "Kliknij, żeby ukryć ten nick na ekranie (i kliknij jeszcze raz, żeby przywrócić)";
-        c.onclick = () => toggleHidden(pid);
+        c.title = "Kliknij, żeby usunąć tego gracza (np. duplikat po ponownym wejściu)";
+        c.onclick = () => { c.blur(); confirmRemove(pid); };
       }
-      const sig = JSON.stringify([n.name, n.color, n.font, n.hidden]);
+      const sig = JSON.stringify([n.name, n.color, n.font]);
       if (c.dataset.sig !== sig) {
         c.dataset.sig = sig; c.innerHTML = "";
-        c.classList.toggle("hid", n.hidden);
         c.appendChild(el("span", "av c" + n.color, n.initials));
         c.appendChild(el("span", "f" + n.font, n.name));
+        const x = el("span", "chipx"); x.innerHTML = ICON_X; c.appendChild(x);
       }
     });
     let more = ui.chips.querySelector(".more");
@@ -298,11 +303,35 @@
     } else if (more) more.remove();
   }
 
-  function toggleHidden(pid) {
-    const v = names[pid];
-    if (!v || typeof v.n !== "string") return;
-    if (hidden[pid] === v.n) Store.remove("hidden/" + pid);
-    else Store.set("hidden/" + pid, v.n);
+  // ---------- usuwanie gracza (np. nieaktywny duplikat) ----------
+  let modal = null;
+  function closeModal() { if (modal) { modal.remove(); modal = null; } }
+  function confirmRemove(pid) {
+    closeModal();
+    const n = prof(pid);
+    modal = el("div", "modal");
+    const box = el("div", "mbox"); box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+    box.appendChild(el("h2", null, "Usunąć gracza?"));
+    const who = el("div", "mwho");
+    who.appendChild(el("span", "av big c" + n.color, n.initials)); who.appendChild(el("span", "f" + n.font, n.name));
+    box.appendChild(who);
+    box.appendChild(el("p", null, "Zniknie z listy i z licznika osób. Jeśli ta osoba ma jeszcze otwarty quiz, zobaczy na telefonie przycisk „Dołącz ponownie”."));
+    const row = el("div", "mbtns");
+    const no = el("button", "btn", "Anuluj"); no.onclick = closeModal;
+    const yes = el("button", "btn danger", "Usuń gracza");
+    yes.onclick = async () => { closeModal(); await removePlayer(pid); };
+    row.appendChild(no); row.appendChild(yes); box.appendChild(row);
+    modal.appendChild(box);
+    modal.onclick = e => { if (e.target === modal) closeModal(); };
+    document.body.appendChild(modal);
+    no.focus();   // domyślnie „Anuluj”, żeby Enter niczego nie usunął
+  }
+  async function removePlayer(pid) {
+    // najpierw znacznik „usunięty” (telefon wtedy nie dopisze się sam z powrotem), potem dane gracza
+    await Store.set("removed/" + pid, true).catch(() => {});
+    const paths = ["players/" + pid, "names/" + pid]
+      .concat(Q.map(q => "answers/" + q.id + "/" + pid), quizQs.map(q => "times/" + q.id + "/" + pid));
+    await Promise.all(paths.map(p => Store.remove(p).catch(() => {})));
   }
 
   function goalStrip(activeK, reveal) {

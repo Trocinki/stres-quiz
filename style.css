@@ -360,7 +360,26 @@ svg.ic { width: 1em; height: 1em; display: inline-block; vertical-align: -0.12em
 /* rzutnik: nick jako przycisk (klik = ukryj) */
 button.chip { font-family: var(--f-body); color: var(--ink); cursor: pointer; }
 button.chip:hover { border-color: var(--line-strong); }
-.chip.hid { color: var(--muted); border-style: dashed; }
+/* rzutnik: usuwanie gracza z poczekalni */
+.chip .chipx { display: none; width: 2.2vh; height: 2.2vh; margin-left: .1vw; color: var(--muted); }
+.chip .chipx .ic { width: 100%; height: 100%; }
+@media (hover: hover) {
+  button.chip:hover { border-color: #e2a49a; background: #fff6f4; }
+  button.chip:hover .chipx { display: inline-grid; color: var(--coral-deep); }
+}
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(29, 26, 22, .45); display: grid; place-items: center; animation: fadein .15s ease; }
+.mbox { background: var(--surface); border-radius: 2.4vh; padding: 3.4vh 3vw; width: min(560px, 90vw); box-shadow: 0 2vh 6vh rgba(0,0,0,.25); text-align: center; }
+.mbox h2 { font-family: var(--f-display); font-weight: 800; font-size: 3.6vh; margin: 0 0 2vh; }
+.mbox .mwho { display: inline-flex; align-items: center; gap: 1vw; font-size: 3vh; font-weight: 700; margin-bottom: 1.6vh; }
+.mbox .mwho .av.big { width: 6vh; height: 6vh; font-size: 2.2vh; }
+.mbox p { color: var(--muted); font-size: 2vh; line-height: 1.45; margin: 0 0 3vh; }
+.mbox .mbtns { display: flex; gap: 1.2vw; justify-content: center; }
+.btn.danger { background: #c0392b; border-color: #962d22; color: #fff; box-shadow: 0 .5vh 0 #962d22; }
+.btn.danger:active { box-shadow: 0 .1vh 0 #962d22; }
+@keyframes fadein { from { opacity: 0; } }
+/* telefon: usunięty z listy */
+.waiting.removed p { max-width: 340px; margin: 0 auto 12px; }
+.waiting.removed .rejoin { margin-top: 10px; font-size: 18px; padding: 14px 28px; border-radius: 16px; }
 .chip .f2 { font-size: 1.3em; }
 .place .nm .f2 { font-size: 1.3em; }
 
@@ -422,5 +441,5 @@ body.isdemo .demo { position: fixed; top: 0; left: 50%; transform: translateX(-5
   .fopt:not(.on):hover { border-color: var(--line-strong); background: #fff; }
   .reroll:hover { border-color: var(--line-strong); }
 }
-.choice:focus-visible, .sw:focus-visible, .colorbtn:focus-visible, .fopt:focus-visible, .reroll:focus-visible, .btn:focus-visible, button.chip:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
+.choice:focus-visible, .sw:focus-visible, .colorbtn:focus-visible, .mbox .btn:focus-visible, .fopt:focus-visible, .reroll:focus-visible, .btn:focus-visible, button.chip:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
 .fopt.on { box-shadow: 0 0 0 1px var(--coral); }
