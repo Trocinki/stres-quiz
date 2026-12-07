@@ -165,7 +165,7 @@ window.QUIZ = {
     colorOrder: [6, 7, 0, 8, 9, 2, 5, 10, 3, 11, 1, 12, 4, 13, 14, 15],
     // z tych kolorów losuje się kolor na start (numery 0..5 przechodzą też przez stare reguły bazy)
     startColors: [0, 1, 2, 3, 4, 5],
-    fonts: ["Grube", "Zwykłe", "Odręczne", "Maszyna"]  // kroje: f0..f3 w style.css
+    fonts: ["Elegancki", "Zwykłe", "Odręczne", "Maszyna"]  // kroje: f0..f3 w style.css
   },
 
   // losowe pseudonimy: przymiotnik [męski, żeński], zwierzak [nazwa, "m" albo "f"]
@@ -229,10 +229,10 @@ window.QUIZ = {
   window.QuizProfile = function (v, pid, hid) {
     if (!v || typeof v !== "object" || typeof v.n !== "string" || !v.n.trim()) {
       const name = pseudonym(hash(pid));
-      return { name, initials: initials(name), color: P.startColors[hash(pid) % P.startColors.length], font: 0, hidden: false };
+      return { name, initials: initials(name), color: P.startColors[hash(pid) % P.startColors.length], font: 1, hidden: false };
     }
     const hidden = hid != null && hid === v.n;
     const name = hidden ? pseudonym(hash(pid)) : window.QuizClean(v.n);
-    return { name, initials: initials(name), color: Math.abs(v.c | 0) % P.colors.length, font: hidden ? 0 : Math.abs(v.f | 0) % P.fonts.length, hidden };
+    return { name, initials: initials(name), color: Math.abs(v.c | 0) % P.colors.length, font: hidden ? 1 : Math.abs(v.f | 0) % P.fonts.length, hidden };
   };
 })();

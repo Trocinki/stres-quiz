@@ -311,7 +311,7 @@ svg.ic { width: 1em; height: 1em; display: inline-block; vertical-align: -0.12em
 /* ===================== PROFIL GRACZA ===================== */
 :root { --sky: #3a7bd5; --berry: #c2417a; }
 /* kroje nicków */
-.f0 { font-family: var(--f-display); font-weight: 800; }
+.f0 { font-family: "Playfair Display", Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; letter-spacing: .005em; }
 .f1 { font-family: var(--f-body); font-weight: 700; }
 .f2 { font-family: "Caveat", "Segoe Print", cursive; font-weight: 700; font-size: 1.25em; line-height: 1; }
 .f3 { font-family: ui-monospace, "Cascadia Mono", "Consolas", "Courier New", monospace; font-weight: 700; letter-spacing: -.02em; }
@@ -346,7 +346,7 @@ svg.ic { width: 1em; height: 1em; display: inline-block; vertical-align: -0.12em
 .fontrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .fopt { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 7px; border-radius: 14px; border: 2px solid var(--line); background: var(--bg); cursor: pointer; }
 .fopt .aa { font-size: 20px; line-height: 1.1; }
-.fopt small { font-family: var(--f-body); font-weight: 600; font-size: 11px; color: var(--muted); }
+.fopt small { font-family: var(--f-body); font-style: normal; font-weight: 600; font-size: 11px; color: var(--muted); }
 .fopt.on { border-color: var(--coral); background: var(--coral-soft); }
 .fopt.on small { color: var(--coral-deep); }
 .pmsg { font-size: 14px; font-weight: 600; color: var(--red-deep); min-height: 0; }
