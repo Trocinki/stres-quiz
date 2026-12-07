@@ -22,14 +22,14 @@
 <div id="app" class="host hidden">
   <header class="topbar">
     <span class="brand"><span class="mark"></span>stres<span class="sep">·</span>quiz</span>
-    <span class="meta"><span id="players">0 osób</span><span id="progress"></span><span id="hconn" class="conn" title="połączenie z bazą"></span></span>
+    <span class="meta"><button id="music" class="musicbtn hidden" type="button" title="Muzyka – kliknij albo naciśnij M"></button><span id="players">0 osób</span><span id="progress"></span><span id="hconn" class="conn" title="połączenie z bazą"></span></span>
   </header>
   <div class="pbar"><i id="pbar"></i></div>
   <div id="stage" class="stage"></div>
   <div class="controls">
     <button id="back" class="btn">Wstecz</button>
     <button id="next" class="btn go">Start</button>
-    <span class="hint">albo <kbd>←</kbd><kbd>→</kbd> na klawiaturze</span>
+    <span class="hint">albo <kbd>←</kbd><kbd>→</kbd> na klawiaturze · <kbd>M</kbd> muzyka</span>
     <span class="spacer"></span>
     <div id="miniqr" class="miniqr hidden"><div class="mq"></div><span>Spóźniony?<br>Zeskanuj</span></div>
     <span id="demo" class="demo hidden">TRYB DEMO · wyniki nie idą do bazy, telefony studentów tego nie widzą</span>
@@ -37,6 +37,7 @@
   </div>
 </div>
 
+<audio id="bgm" src="muzyka.mp3" loop preload="auto"></audio>
 <script src="config.js"></script>
 <script src="store.js"></script>
 <script>
@@ -214,6 +215,40 @@
   $("next").onclick = next;
   $("back").onclick = back;
   $("reset").onclick = reset;
+  // ---------- muzyka w tle (tylko na laptopie prowadzącego, w pętli) ----------
+  // przeglądarka nie pozwala grać bez kliknięcia, więc muzyka rusza przy pierwszym kliknięciu/klawiszu (np. przy logowaniu)
+  const bgm = $("bgm"), mbtn = $("music");
+  const ICON_SPK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>';
+  const ICON_MUTE = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';
+  let musicOn = localStorage.getItem("quizMusic") !== "off";
+  function paintMusic() {
+    const waiting = musicOn && bgm.paused;
+    mbtn.classList.toggle("off", !musicOn); mbtn.classList.toggle("wait", waiting);
+    mbtn.innerHTML = (musicOn ? ICON_SPK : ICON_MUTE) + "<span>" + (!musicOn ? "Wyciszona" : waiting ? "Włącz muzykę" : "Muzyka") + "</span>";
+    mbtn.setAttribute("aria-pressed", String(musicOn && !bgm.paused));
+  }
+  function tryPlay() { if (musicOn) bgm.play().then(paintMusic, paintMusic); }
+  function musicAction() {
+    if (musicOn && bgm.paused) { tryPlay(); return; }   // miała grać, ale przeglądarka zablokowała – włączamy
+    musicOn = !musicOn;
+    try { localStorage.setItem("quizMusic", musicOn ? "on" : "off"); } catch (e) {}
+    if (musicOn) tryPlay(); else bgm.pause();
+    paintMusic();
+  }
+  mbtn.onclick = () => { musicAction(); mbtn.blur(); };
+  function kick(e) {   // pierwsze kliknięcie albo klawisz gdziekolwiek uruchamia muzykę
+    if (!musicOn || !bgm.paused) return;
+    if (e.type === "keydown" && (e.key === "m" || e.key === "M" || e.key === "Escape")) return;
+    if (e.target && e.target.closest && e.target.closest("#music")) return;
+    tryPlay();
+  }
+  document.addEventListener("pointerdown", kick, true);
+  document.addEventListener("keydown", kick, true);
+  bgm.addEventListener("play", paintMusic); bgm.addEventListener("pause", paintMusic);
+  bgm.addEventListener("canplay", () => mbtn.classList.remove("hidden"), { once: true });
+  bgm.addEventListener("error", () => mbtn.classList.add("hidden"));
+  paintMusic(); tryPlay();
+
   document.addEventListener("keydown", e => {
     if (e.target.tagName === "INPUT") return;
     if (modal) {   // okno potwierdzenia: tylko Esc (anuluj); strzałki i spacja nie przełączają quizu
@@ -221,6 +256,7 @@
       else if (e.key !== "Tab" && e.key !== "Enter") e.preventDefault();
       return;
     }
+    if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); musicAction(); return; }
     if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); next(); }
     if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); back(); }
   });

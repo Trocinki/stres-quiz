@@ -377,6 +377,14 @@ button.chip:hover { border-color: var(--line-strong); }
 .btn.danger { background: #c0392b; border-color: #962d22; color: #fff; box-shadow: 0 .5vh 0 #962d22; }
 .btn.danger:active { box-shadow: 0 .1vh 0 #962d22; }
 @keyframes fadein { from { opacity: 0; } }
+/* rzutnik: przycisk muzyki */
+.musicbtn { display: inline-flex; align-items: center; gap: .5vw; font: inherit; font-weight: 700; color: var(--ink); background: var(--surface); border: 2px solid var(--line); border-radius: 99px; padding: .5vh 1vw .5vh .8vw; cursor: pointer; }
+.musicbtn .ic { width: 2.6vh; height: 2.6vh; }
+.musicbtn.off { color: var(--muted); border-style: dashed; }
+.musicbtn.wait { border-color: var(--coral); color: var(--coral-deep); animation: mpulse 1.6s ease-in-out infinite; }
+@keyframes mpulse { 50% { box-shadow: 0 0 0 .6vh var(--coral-soft); } }
+@media (hover: hover) { .musicbtn:hover { border-color: var(--line-strong); } }
+.musicbtn:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
 /* telefon: usunięty z listy */
 .waiting.removed p { max-width: 340px; margin: 0 auto 12px; }
 .waiting.removed .rejoin { margin-top: 10px; font-size: 18px; padding: 14px 28px; border-radius: 16px; }
