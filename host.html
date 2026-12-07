@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stres · quiz – panel prowadzącego</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+<script src="qrcode.js"></script>
+</head>
+<body>
+
+<div id="loginBox" class="login hidden">
+  <span class="brand"><span class="mark"></span>stres<span class="sep">·</span>quiz</span>
+  <h1>Panel prowadzącego</h1>
+  <input id="email" type="email" placeholder="e-mail" autocomplete="username">
+  <input id="pw" type="password" placeholder="hasło" autocomplete="current-password">
+  <button id="loginBtn" class="btn go">Zaloguj</button>
+  <div id="loginErr" class="err"></div>
+</div>
+
+<div id="app" class="host hidden">
+  <header class="topbar">
+    <span class="brand"><span class="mark"></span>stres<span class="sep">·</span>quiz</span>
+    <span class="meta"><span id="players">0 osób</span><span id="progress"></span><span id="hconn" class="conn" title="połączenie z bazą"></span></span>
+  </header>
+  <div class="pbar"><i id="pbar"></i></div>
+  <div id="stage" class="stage"></div>
+  <div class="controls">
+    <button id="back" class="btn">Wstecz</button>
+    <button id="next" class="btn go">Start</button>
+    <span class="hint">albo <kbd>←</kbd><kbd>→</kbd> na klawiaturze</span>
+    <span class="spacer"></span>
+    <div id="miniqr" class="miniqr hidden"><div class="mq"></div><span>Spóźniony?<br>Zeskanuj</span></div>
+    <span id="demo" class="demo hidden">TRYB DEMO · wyniki nie idą do bazy, telefony studentów tego nie widzą</span>
+    <button id="reset" class="btn link">wyczyść wyniki</button>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="store.js"></script>
+<script>
+(function () {
+  const QUIZ = window.QUIZ, Q = QUIZ.questions;
+  const GOAL = QUIZ.goal || { threshold: 0.6, pieces: [] };
+  const PODIUM = QUIZ.podium || { size: 3, tiebreak: "time" };
+  const KEYS = "ABCDEF";
+  const ICON_OK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ICON_LOCK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  const ARROW = '<svg viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h32M27 5l8 7-8 7"/></svg>';
+  const $ = id => document.getElementById(id);
+  const stage = $("stage");
+  const studentUrl = location.href.split("?")[0].split("#")[0].replace(/host\.html$/, "");
+  let state = { phase: "lobby", q: 0 };
+  let answers = {}, times = {}, opened = {}, names = {}, hidden = {}, playerMap = {}, players = 0, shownKey = null, ui = null;
+
+  const quizQs = Q.filter(q => q.type === "quiz");
+  // jeśli któreś pytanie ma pole "piece", elementy schematu odsłaniają tylko pytania z tym polem;
+  // bez tego pola działa po staremu: 1. pytanie quizowe -> 1. element itd.
+  const usePiece = quizQs.some(q => typeof q.piece === "number");
+  const pieceQ = k => usePiece ? quizQs.find(q => q.piece === k) : quizQs[k];
+  const pieceOf = q => {
+    const k = usePiece ? (typeof q.piece === "number" ? q.piece : -1) : quizQs.indexOf(q);
+    return k >= 0 && k < GOAL.pieces.length && pieceQ(k) === q ? k : -1;
+  };
+
+  function osob(n) { const d = n % 10, dd = n % 100; if (n === 1) return "osoba"; if (d >= 2 && d <= 4 && !(dd >= 12 && dd <= 14)) return "osoby"; return "osób"; }
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function bump(node) { node.classList.remove("bump"); void node.offsetWidth; node.classList.add("bump"); }
+  function countTo(node, to, suffix) {
+    suffix = suffix || "";
+    const from = parseInt(node.dataset.v || "0", 10);
+    node.dataset.v = to;
+    if (from === to) { node.textContent = to + suffix; return; }
+    const t0 = performance.now(), ms = 600;
+    (function step(t) {
+      const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+      node.textContent = Math.round(from + (to - from) * e) + suffix;
+      if (k < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+  const prof = pid => QuizProfile(names[pid], pid, hidden[pid]);
+  function avatar(pid, cls) {
+    const n = prof(pid);
+    const a = el("span", "av c" + n.color + (cls ? " " + cls : ""), n.initials);
+    return a;
+  }
+
+  if (Store.demo) { $("demo").classList.remove("hidden"); document.body.classList.add("isdemo"); }
+  Store.onConnected(ok => $("hconn").classList.toggle("off", !ok));
+  $("loginBtn").onclick = async () => {
+    $("loginErr").textContent = "";
+    try { await Store.login($("email").value.trim(), $("pw").value); }
+    catch (e) { $("loginErr").textContent = "Nie udało się zalogować. Sprawdź e-mail i hasło."; }
+  };
+  $("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("loginBtn").click(); });
+
+  try { const code = qrcode(0, "M"); code.addData(studentUrl); code.make(); $("miniqr").querySelector(".mq").innerHTML = code.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
+  catch (e) { $("miniqr").remove(); }
+
+  let started = false;
+  function start() {
+    if (started) return; started = true;
+    Q.forEach(q => Store.on("answers/" + q.id, a => { answers[q.id] = a || {}; update(); }));
+    quizQs.forEach(q => Store.on("times/" + q.id, t => { times[q.id] = t || {}; }));
+    Store.on("opened", o => { opened = o || {}; });
+    Store.on("state", s => { state = s || { phase: "lobby", q: 0 }; if (state.phase === "reveal" && Q[state.q]) revealed.add(Q[state.q].id); render(); });
+    Store.on("names", n => { names = n || {}; updateLobby(); });
+    Store.on("hidden", h => { hidden = h || {}; updateLobby(); });
+    Store.on("players", p => {
+      playerMap = p || {};
+      const n = Object.keys(playerMap).length, changed = n !== players;
+      players = n;
+      $("players").textContent = n + " " + osob(n);
+      if (ui && ui.joined && changed) { countTo(ui.joined, n); bump(ui.joined); ui.joinedLabel.textContent = osob(n) + " w grze"; }
+      updateLobby();
+      update();
+    });
+  }
+
+  // ---------- liczenie ----------
+  function counts(id, n) {
+    const c = new Array(n).fill(0);
+    Object.values(answers[id] || {}).forEach(v => { if (typeof v === "number" && v >= 0 && v < n) c[v]++; });
+    return c;
+  }
+  function pieceResult(q) {
+    const c = counts(q.id, q.options.length), total = c.reduce((a, b) => a + b, 0);
+    const share = total ? c[q.correct] / total : 0;
+    return { ok: total > 0 && share >= GOAL.threshold, share, total };
+  }
+  function unlockedList() { return GOAL.pieces.map((p, k) => pieceQ(k) ? pieceResult(pieceQ(k)).ok : false); }
+
+  function ranking() {
+    const ids = {};
+    Object.keys(playerMap).forEach(p => ids[p] = 1);
+    Object.keys(names).forEach(p => ids[p] = 1);
+    const rows = Object.keys(ids).map(pid => {
+      let score = 0, time = 0;
+      quizQs.forEach(q => {
+        const a = (answers[q.id] || {})[pid];
+        if (a === q.correct) score++;
+        if (typeof a === "number") {
+          const t = (times[q.id] || {})[pid], o = opened[q.id];
+          time += (typeof t === "number" && typeof o === "number") ? Math.max(0, t - o) : 60000;
+        }
+      });
+      return { pid, score, time };
+    }).filter(r => r.score > 0);
+    rows.sort((a, b) => b.score - a.score || a.time - b.time);
+    const size = PODIUM.size || 3, places = [];
+    if (PODIUM.tiebreak === "none") {
+      rows.forEach(r => {
+        const last = places[places.length - 1];
+        if (last && last.score === r.score) last.pids.push(r.pid);
+        else if (places.length < size) places.push({ score: r.score, pids: [r.pid] });
+      });
+    } else rows.slice(0, size).forEach(r => places.push({ score: r.score, pids: [r.pid] }));
+    return places;
+  }
+
+  // ---------- sterowanie ----------
+  const setState = (s) => Store.set("state", s);
+  const revealed = new Set();   // pytania, których wyniki już były na ekranie – nie otwieramy ich ponownie do odpowiadania
+  function openQuestion(i) {
+    const q = Q[i];
+    if (revealed.has(q.id)) return setState(revealState(i));
+    if (q.type === "quiz" && typeof opened[q.id] !== "number") Store.setTime("opened/" + q.id).catch(() => {});
+    return setState({ phase: "question", q: i, qid: q.id });
+  }
+  function revealState(i) {
+    const q = Q[i], s = { phase: "reveal", q: i, qid: q.id };
+    revealed.add(q.id);
+    const k = pieceOf(q);
+    if (k >= 0) s.piece = { k, title: GOAL.pieces[k].title, ok: pieceResult(q).ok };
+    return s;
+  }
+  function endState(extra) {
+    const s = { phase: "end", q: Q.length - 1, qid: "", unlocked: unlockedList().filter(Boolean).length, pieces: GOAL.pieces.length };
+    return Object.assign(s, extra || {});
+  }
+  function next() {
+    const p = state.phase, i = state.q || 0;
+    if (p === "lobby") return openQuestion(0);
+    if (p === "question") return setState(revealState(i));
+    if (p === "reveal") {
+      if (i + 1 < Q.length) return openQuestion(i + 1);
+      return setState(endState());
+    }
+    if (p === "end") return setState(endState({ phase: "podium", podium: ranking() }));
+  }
+  function back() {
+    const p = state.phase, i = state.q || 0;
+    if (p === "podium") return setState(endState());
+    if (p === "end") return setState(revealState(Q.length - 1));
+    // „Wstecz” nigdy nie otwiera ponownie odpowiadania na pytanie, którego wyniki były już pokazane
+    if (p === "reveal" || p === "question") {
+      if (i === 0) return p === "question" ? setState({ phase: "lobby", q: 0, qid: "" }) : undefined;
+      return setState(revealState(i - 1));
+    }
+  }
+  let armed = false;
+  async function reset() {
+    if (!armed) {
+      armed = true; $("reset").textContent = "na pewno? kliknij jeszcze raz";
+      setTimeout(() => { armed = false; $("reset").textContent = "wyczyść wyniki"; }, 4000);
+      return;
+    }
+    armed = false; $("reset").textContent = "wyczyść wyniki";
+    await setState({ phase: "lobby", q: 0, qid: "" });
+    revealed.clear();
+    await Promise.all(["answers", "times", "opened", "players", "names", "hidden"].map(k => Store.remove(k)));
+  }
+  $("next").onclick = next;
+  $("back").onclick = back;
+  $("reset").onclick = reset;
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); next(); }
+    if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); back(); }
+  });
+
+  // ---------- widoki ----------
+  function render() {
+    const p = state.phase;
+    const key = p + ":" + state.q;
+    $("progress").textContent = (p === "question" || p === "reveal") ? "pytanie " + (state.q + 1) + " z " + Q.length : "";
+    $("pbar").style.width = p === "lobby" ? "0" : (p === "end" || p === "podium") ? "100%" : ((state.q + 1) / Q.length * 100) + "%";
+    $("next").textContent = p === "lobby" ? "Start" : p === "question" ? "Pokaż wyniki" : p === "end" ? "Podium" : p === "podium" ? "Koniec" : (state.q + 1 < Q.length ? "Dalej" : "Podsumowanie");
+    $("next").disabled = p === "podium";
+    $("miniqr").classList.toggle("hidden", !(p === "question" || p === "reveal"));
+    if (key === shownKey) return update();
+    shownKey = key;
+    stage.innerHTML = ""; ui = {}; stage.classList.remove("tight", "tighter");
+    if (p === "lobby") renderLobby();
+    else if (p === "end") renderEnd();
+    else if (p === "podium") renderPodium();
+    else renderQuestion(Q[state.q], p === "reveal");
+    requestAnimationFrame(() => requestAnimationFrame(update));   // słupki rosną od zera
+  }
+
+  function renderLobby() {
+    const box = el("div", "lobby");
+    const left = el("div", "lcol rise");
+    const h = el("h1"); h.innerHTML = "Dołącz<br> do <em>quizu</em>"; left.appendChild(h);
+    left.appendChild(el("p", "lead", "Zeskanuj kod aparatem w telefonie albo wpisz adres w przeglądarce. Bez logowania. Nick możesz wpisać albo wylosować."));
+    left.appendChild(el("div", "urlbox", studentUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")));
+    const j = el("div", "joined");
+    ui.joined = el("b", null, String(players)); ui.joined.dataset.v = players;
+    ui.joinedLabel = el("span", null, osob(players) + " w grze");
+    j.appendChild(ui.joined); j.appendChild(ui.joinedLabel);
+    left.appendChild(j);
+    ui.chips = el("div", "chips"); ui.chipMap = {};
+    left.appendChild(ui.chips);
+    box.appendChild(left);
+    const wrap = el("div", "qrwrap rise"); wrap.style.animationDelay = "120ms";
+    wrap.appendChild(el("div", "blob1")); wrap.appendChild(el("div", "blob2"));
+    const card = el("div", "qrcard");
+    try { const code = qrcode(0, "M"); code.addData(studentUrl); code.make(); card.innerHTML = code.createSvgTag({ cellSize: 8, margin: 0, scalable: true }); }
+    catch (e) { card.textContent = "brak kodu QR"; }
+    card.appendChild(el("p", null, "Zeskanuj telefonem"));
+    wrap.appendChild(card);
+    box.appendChild(wrap);
+    stage.appendChild(box);
+    ui.lobby = box;
+    updateLobby();
+  }
+
+  const MAX_CHIPS = 60;     // tylu graczy widać na liście (reszta jako „+N”)
+  const CROWD = 10;         // od tylu osób poczekalnia przechodzi w układ zbity
+  function updateLobby() {
+    if (!ui || !ui.chips) return;
+    const ids = Object.keys(names).sort((a, b) => (playerMap[a] || 0) - (playerMap[b] || 0));
+    const shown = ids.slice(-MAX_CHIPS);
+    if (ui.lobby) ui.lobby.classList.toggle("crowd", ids.length > CROWD);
+    Object.keys(ui.chipMap).forEach(pid => { if (shown.indexOf(pid) < 0) { ui.chipMap[pid].remove(); delete ui.chipMap[pid]; } });
+    shown.forEach(pid => {
+      const n = prof(pid);
+      let c = ui.chipMap[pid];
+      if (!c) {
+        c = el("button", "chip pop-in"); ui.chipMap[pid] = c; ui.chips.appendChild(c);
+        c.title = "Kliknij, żeby ukryć ten nick na ekranie (i kliknij jeszcze raz, żeby przywrócić)";
+        c.onclick = () => toggleHidden(pid);
+      }
+      const sig = JSON.stringify([n.name, n.color, n.font, n.hidden]);
+      if (c.dataset.sig !== sig) {
+        c.dataset.sig = sig; c.innerHTML = "";
+        c.classList.toggle("hid", n.hidden);
+        c.appendChild(el("span", "av c" + n.color, n.initials));
+        c.appendChild(el("span", "f" + n.font, n.name));
+      }
+    });
+    let more = ui.chips.querySelector(".more");
+    if (ids.length > MAX_CHIPS) {
+      if (!more) { more = el("span", "chip more"); }
+      more.textContent = "+" + (ids.length - MAX_CHIPS);
+      ui.chips.appendChild(more);
+    } else if (more) more.remove();
+  }
+
+  function toggleHidden(pid) {
+    const v = names[pid];
+    if (!v || typeof v.n !== "string") return;
+    if (hidden[pid] === v.n) Store.remove("hidden/" + pid);
+    else Store.set("hidden/" + pid, v.n);
+  }
+
+  function goalStrip(activeK, reveal) {
+    const strip = el("div", "pieces");
+    const list = unlockedList();
+    GOAL.pieces.forEach((p, k) => {
+      const done = reveal ? (k <= activeK && list[k]) : (k < activeK && list[k]);
+      const i = el("i", (done ? "on" : "") + (k === activeK ? " cur" : ""));
+      if (reveal && k === activeK && list[k]) i.classList.add("stampin");
+      strip.appendChild(i);
+    });
+    return strip;
+  }
+
+  function renderQuestion(q, reveal) {
+    let d = 0;
+    const stagger = (node) => { node.classList.add("rise"); node.style.animationDelay = (d++ * 70) + "ms"; return node; };
+    if (q.context) {
+      const s = stagger(el("div", "situation"));
+      s.appendChild(el("span", "label", "Sytuacja"));
+      s.appendChild(document.createTextNode(q.context));
+      stage.appendChild(s);
+    }
+    stage.appendChild(stagger(el("div", "kind " + q.type, q.type === "poll" ? "Ankieta · tu nie ma dobrej odpowiedzi" : "Pytanie za 1 punkt")));
+    stage.appendChild(stagger(el("div", "qtitle", q.text)));
+    const cmp = !!(q.compareWith && reveal);
+    const rows = el("div", "rows");
+    ui.rows = q.options.map((t, i) => {
+      const row = stagger(el("div", "row"));
+      const isRight = reveal && q.type === "quiz" && i === q.correct;
+      if (isRight) row.classList.add("right");
+      if (reveal && q.type === "quiz" && !isRight) row.classList.add("dim");
+      if (cmp) row.classList.add("cmp");
+      const lab = el("div", "lab");
+      lab.appendChild(el("span", "key", KEYS[i]));
+      lab.appendChild(el("span", null, t));
+      if (isRight) { const tk = el("span", "tick"); tk.innerHTML = ICON_OK; lab.appendChild(tk); }
+      if (reveal && q.tags && q.tags[i]) lab.appendChild(el("span", "tag", q.tags[i]));
+      row.appendChild(lab);
+      const track = el("div", "track");
+      const before = cmp ? el("div", "before") : null;
+      if (before) track.appendChild(before);
+      const fill = el("div", "fill"); track.appendChild(fill);
+      row.appendChild(track);
+      const num = el("div", "num", ""); row.appendChild(num);
+      rows.appendChild(row);
+      return { fill, before, num };
+    });
+    stage.appendChild(rows);
+    if (cmp) {
+      const lg = stagger(el("div", "legend"));
+      lg.innerHTML = '<span><i style="background:var(--sand)"></i>przed nową informacją</span><span><i style="background:var(--coral)"></i>teraz</span>';
+      stage.appendChild(lg);
+    }
+    const bar = stagger(el("div", "goalrow"));
+    const ct = el("div", "counter");
+    ct.appendChild(document.createTextNode("Odpowiedzi: "));
+    ui.count = el("b", null, "0"); ct.appendChild(ui.count);
+    ui.countOf = el("span", null, ""); ct.appendChild(ui.countOf);
+    ui.allMsg = el("span", "allmsg hidden"); ui.allMsg.innerHTML = ICON_OK + " Wszyscy odpowiedzieli"; ct.appendChild(ui.allMsg);
+    bar.appendChild(ct);
+    const k = pieceOf(q);
+    if (k >= 0) {
+      const g = el("div", "goal");
+      if (reveal && state.piece) {
+        const ok = state.piece.ok;
+        const msg = el("span", "goalmsg " + (ok ? "ok" : "no"));
+        msg.innerHTML = ok ? ICON_OK + " Odsłonięte: <b></b>" : ICON_LOCK + " Za mało dobrych · zakryte: <b></b>";
+        msg.querySelector("b").textContent = state.piece.title;
+        g.appendChild(msg);
+      } else {
+        g.appendChild(el("span", "goalhint", "Cel sali: " + Math.round(GOAL.threshold * 100) + "% dobrych odsłania kawałek modelu"));
+      }
+      g.appendChild(goalStrip(k, reveal));
+      bar.appendChild(g);
+    }
+    stage.appendChild(bar);
+    if (reveal && q.note) {
+      const f = stagger(el("div", "feedback"));
+      f.appendChild(el("span", "label", "Komentarz"));
+      f.appendChild(document.createTextNode(q.note));
+      stage.appendChild(f);
+    }
+    ui.q = q; ui.reveal = reveal; ui.cmp = cmp;
+    fitStage();
+  }
+
+  // jeśli pytanie z komentarzem nie mieści się na ekranie, zmniejszamy odstępy i czcionki (w dwóch krokach)
+  function fitStage() {
+    stage.classList.remove("tight", "tighter");
+    const over = () => {
+      let need = 0;
+      for (const e of stage.children) { const cs = getComputedStyle(e); need += e.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom); }
+      return need > stage.clientHeight * 0.95;   // zapas, żeby nic nie dotykało paska i przycisków
+    };
+    if (over()) { stage.classList.add("tight"); if (over()) stage.classList.add("tighter"); }
+  }
+  window.addEventListener("resize", () => { if (ui && ui.q) fitStage(); });
+
+  function renderEnd() {
+    const wrap = el("div", "summary");
+    const list = unlockedList();
+    const n = list.filter(Boolean).length;
+    const h = el("h1", "rise"); h.innerHTML = "Razem odsłoniliście <em>" + n + " z " + GOAL.pieces.length + "</em>";
+    wrap.appendChild(h);
+    wrap.appendChild(el("p", "lead rise", n === GOAL.pieces.length ? "Cały model Lazarusa i Folkman. Brawo, sala!" : "Tak wygląda cały model Lazarusa i Folkman. Zakryte elementy zaraz się pokażą."));
+    const sch = el("div", "schema " + (GOAL.pieces.length === 5 ? "s5" : "flow"));
+    GOAL.pieces.forEach((p, k) => {
+      const box = el("div", "piece p" + k + (list[k] ? " on" : " off"));
+      box.style.animationDelay = (250 + k * 180) + "ms";
+      const front = el("div", "pc");
+      front.appendChild(el("b", null, p.title));
+      front.appendChild(el("span", null, p.sub || ""));
+      box.appendChild(front);
+      if (!list[k]) { const lk = el("div", "lock"); lk.innerHTML = ICON_LOCK; box.appendChild(lk); }
+      sch.appendChild(box);
+      if (GOAL.pieces.length !== 5 && k < GOAL.pieces.length - 1) { const a = el("div", "arrow"); a.innerHTML = ARROW; sch.appendChild(a); }
+    });
+    if (GOAL.pieces.length === 5) {
+      ["a1", "a2", "a3"].forEach(c => { const a = el("div", "arrow " + c); a.innerHTML = ARROW; sch.appendChild(a); });
+      const loop = el("div", "loop"); loop.appendChild(el("span", null, "i znowu ocena")); sch.appendChild(loop);
+    }
+    wrap.appendChild(sch);
+    stage.appendChild(wrap);
+    clearTimeout(ui.t);
+    setTimeout(() => sch.classList.add("showall"), 2600 + GOAL.pieces.length * 180);
+  }
+
+  function renderPodium() {
+    const wrap = el("div", "podiumwrap");
+    wrap.appendChild(el("h1", "rise", "Podium"));
+    const places = state.podium || [];
+    const pod = el("div", "podium");
+    [1, 0, 2].forEach(i => {
+      const pl = places[i];
+      const col = el("div", "place pl" + (i + 1) + (pl ? "" : " empty"));
+      col.style.animationDelay = (i === 2 ? 200 : i === 1 ? 900 : 1700) + "ms";
+      if (pl) {
+        const who = el("div", "who");
+        const shownP = (pl.pids || []).slice(0, 4);
+        const avs = el("div", "avs");
+        shownP.forEach(pid => avs.appendChild(avatar(pid, "big")));
+        who.appendChild(avs);
+        const nm = el("div", "nm");
+        shownP.forEach((pid, j) => { const n = prof(pid); if (j) nm.appendChild(document.createTextNode(", ")); nm.appendChild(el("span", "f" + n.font, n.name)); });
+        if ((pl.pids || []).length > 4) nm.appendChild(document.createTextNode(" +" + (pl.pids.length - 4)));
+        who.appendChild(nm);
+        who.appendChild(el("div", "pts", pl.score + " pkt"));
+        col.appendChild(who);
+      }
+      const block = el("div", "block"); block.appendChild(el("b", null, String(i + 1)));
+      col.appendChild(block);
+      pod.appendChild(col);
+    });
+    wrap.appendChild(pod);
+    wrap.appendChild(el("div", "counter rise", places.length ? "Każdy swój wynik widzi na telefonie. Dzięki za grę!" : "Nikt jeszcze nie zdobył punktów."));
+    stage.appendChild(wrap);
+  }
+
+  function update() {
+    if (!ui || !ui.rows) return;
+    const q = ui.q;
+    const c = counts(q.id, q.options.length), total = c.reduce((a, b) => a + b, 0);
+    const show = ui.reveal;     // rozkład głosów (ankiety i quiz) dopiero po „Pokaż wyniki”; wcześniej tylko licznik
+    const before = ui.cmp ? counts(q.compareWith, q.options.length) : null;
+    const tb = before ? before.reduce((a, b) => a + b, 0) : 0;
+    ui.rows.forEach((r, i) => {
+      r.fill.style.width = (show && total ? c[i] / total * 100 : 0) + "%";
+      if (r.before) r.before.style.width = (tb ? before[i] / tb * 100 : 0) + "%";
+      if (show) countTo(r.num, c[i]); else r.num.textContent = "";
+    });
+    if (String(total) !== ui.count.dataset.v) { countTo(ui.count, total); bump(ui.count); }
+    ui.countOf.textContent = players ? " z " + players : "";
+    const all = !ui.reveal && players > 0 && total >= players;
+    ui.count.parentNode.classList.toggle("all", all);
+    if (ui.allMsg) ui.allMsg.classList.toggle("hidden", !all);
+  }
+
+  // start dopiero po zdefiniowaniu wszystkiego
+  Store.onAuth(ok => {
+    $("loginBox").classList.toggle("hidden", ok);
+    $("app").classList.toggle("hidden", !ok);
+    if (ok) start();
+  });
+})();
+</script>
+</body>
+</html>

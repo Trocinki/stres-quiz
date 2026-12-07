@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f0e8">
+<title>stres · quiz</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <span class="brand"><span class="mark"></span>stres<span class="sep">·</span>quiz</span>
+    <span class="meta"><span id="me" class="me hidden"></span><span id="progress"></span><span id="conn" class="conn" title="połączenie"></span></span>
+  </header>
+  <div class="pbar"><i id="pbar"></i></div>
+  <main id="view"></main>
+</div>
+
+<script src="config.js"></script>
+<script src="store.js"></script>
+<script>
+(function () {
+  const QUIZ = window.QUIZ, Q = QUIZ.questions;
+  const GOAL = QUIZ.goal || { pieces: [] };
+  const KEYS = "ABCDEF";
+  const ICON_OK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ICON_NO = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+  const ICON_DICE = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v3.5h3.5M4 13a8 8 0 0 0 14.6 4.5M20 20v-3.5h-3.5"/></svg>';
+  const view = document.getElementById("view");
+  const progress = document.getElementById("progress");
+  const pbar = document.getElementById("pbar");
+  const meEl = document.getElementById("me");
+
+  // identyfikator telefonu (zostaje po odświeżeniu strony)
+  const testPid = new URLSearchParams(location.search).get("pid");
+  let pid = testPid || localStorage.getItem("quizPid");
+  if (!pid) { pid = "p" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem("quizPid", pid); }
+  // odpowiedzi tego telefonu bierzemy z bazy (nie z pamięci telefonu), więc wynik zgadza się z podium,
+  // a po „wyczyść wyniki” telefon sam zapomina poprzednią rundę
+  try { localStorage.removeItem("quizMine_" + pid); } catch (e) {}   // sprzątanie po starszej wersji
+  const myAns = {};      // qid -> odpowiedź zapisana w bazie (albo null)
+  const pending = {};    // qid -> odpowiedź wysłana, czeka na potwierdzenie bazy
+  let errQ = null, errMsg = "";
+  const PROF = QUIZ.profile;
+
+  Store.setIfAbsent("players/" + pid, Date.now());
+  const firstProf = QuizRandomProfile();   // profil startowy – działa od razu, nawet zanim baza odpowie
+  Store.setIfAbsent("names/" + pid, firstProf);
+  Store.onConnected(ok => document.getElementById("conn").classList.toggle("off", !ok));
+
+  let state = null, shownKey = null, buttons = [], savedEl = null, viewQ = null, hadView = false;
+  let prof = firstProf, hiddenText = null, myName = null, nameUi = null;
+  Store.on("state", s => { state = s; render(); });
+  function refreshMe() {
+    if (!prof) return;
+    myName = QuizProfile(prof, pid, hiddenText);
+    meEl.className = "me av c" + myName.color; meEl.textContent = myName.initials; meEl.title = myName.name;
+    if (nameUi) paintName();
+  }
+  let nameTries = 0;
+  Store.on("names/" + pid, v => {
+    if (v == null) {   // np. po „wyczyść wyniki”
+      if (!prof) { prof = QuizRandomProfile(); refreshMe(); }   // wybór nicku/koloru działa od razu, nawet zanim baza odpowie
+      if (nameTries++ < 3) {                                       // bez pętli, gdyby baza odrzucała zapis
+        Store.setIfAbsent("players/" + pid, Date.now());
+        Store.setIfAbsent("names/" + pid, prof);
+      } else if (nameUi) nameUi.msg.textContent = "Baza nie przyjmuje nicku. Daj znać prowadzącemu.";
+      return;
+    }
+    nameTries = 0;
+    if (nameUi && document.activeElement === nameUi.input) return;   // nie przeszkadzamy w pisaniu
+    prof = v; refreshMe();
+  });
+  Store.on("hidden/" + pid, h => { hiddenText = h; refreshMe(); });
+
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  const quizQs = Q.filter(q => q.type === "quiz");
+  Q.forEach(q => Store.on("answers/" + q.id + "/" + pid, v => {
+    myAns[q.id] = typeof v === "number" ? v : null;
+    if (viewQ === q) paintChoice(q); else render();
+  }));
+
+  function render() {
+    const phase = (state && state.phase) || "lobby";
+    const cur = state ? Q[state.q] : null;
+    // w odsłonięciu i na końcu widok zależy od odpowiedzi zapisanych w bazie, więc wchodzą do klucza
+    const extra = phase === "reveal" && cur ? String(myAns[cur.id]) : (phase === "end" || phase === "podium") ? String(myPoints()) : "";
+    const key = phase + ":" + (state ? state.q : "") + ":" + extra;
+    if (key === shownKey) return;      // nic się nie zmieniło, nie przerysowujemy (animacje nie skaczą)
+    shownKey = key;
+    const wasShown = hadView; hadView = true;
+    view.innerHTML = ""; nameUi = null; viewQ = null; buttons = [];
+    if (phase === "lobby") return renderWait();
+    if (phase === "end" || phase === "podium") return renderEnd(phase === "podium");
+    const q = Q[state.q];
+    if (!q) return;
+    progress.textContent = (state.q + 1) + "/" + Q.length;
+    pbar.style.width = ((state.q + 1) / Q.length * 100) + "%";
+    const my = myAns[q.id];
+    const reveal = phase === "reveal";
+    // nowe pytanie: krótka, delikatna wibracja (działa na Androidzie; iPhone jej nie obsługuje)
+    if (!reveal && wasShown && typeof navigator.vibrate === "function") { try { navigator.vibrate(30); } catch (e) {} }
+    let d = 0;
+    const stagger = (node) => { node.classList.add("rise"); node.style.animationDelay = (d++ * 60) + "ms"; return node; };
+
+    if (q.context) {
+      const s = stagger(el("div", "situation"));
+      s.appendChild(el("span", "label", "Sytuacja"));
+      s.appendChild(document.createTextNode(q.context));
+      view.appendChild(s);
+    }
+    view.appendChild(stagger(el("div", "kind " + q.type, q.type === "poll" ? "Ankieta · tu nie ma dobrej odpowiedzi" : "Pytanie za 1 punkt")));
+    view.appendChild(stagger(el("h2", "qtitle", q.text)));
+    // werdykt nad odpowiedziami, żeby był widoczny bez przewijania
+    if (reveal && q.type === "quiz") {
+      const ok = my === q.correct;
+      const v = stagger(el("div", "topverdict " + (ok ? "ok" : "no"), my == null ? "Bez odpowiedzi" : ok ? "Dobrze!" : "Tym razem nie"));
+      if (ok) v.appendChild(el("span", "plus", "+1 pkt"));
+      view.appendChild(v);
+    }
+
+    const list = el("div", "choices");
+    buttons = q.options.map((t, i) => {
+      const b = stagger(el("button", "choice"));
+      b.appendChild(el("span", "key", KEYS[i]));
+      b.appendChild(el("span", "txt", t));
+      const end = el("span", "end");
+      b.appendChild(end);
+      if (reveal) {
+        b.disabled = true;
+        if (q.type === "quiz") {
+          if (i === q.correct) { b.classList.add("right"); end.innerHTML = ICON_OK; }
+          else if (my === i) { b.classList.add("wrong"); end.innerHTML = ICON_NO; }
+          else b.classList.add("fade");
+        } else if (my === i) b.classList.add("sel");
+        else b.classList.add("fade");
+      } else {
+        if (my === i) b.classList.add("sel");
+        b.onclick = () => answer(q, i);
+      }
+      list.appendChild(b);
+      return b;
+    });
+    view.appendChild(list);
+
+    savedEl = el("div", "saved");
+    view.appendChild(savedEl);
+    if (!reveal) { if (errQ === q.id) errQ = null; viewQ = q; paintChoice(q); }   // nowe otwarcie pytania = czysta karta
+    else if (errQ === q.id && my == null) { savedEl.classList.add("err"); savedEl.textContent = errMsg; }
+
+    if (reveal) {
+      const f = stagger(el("div", "feedback"));
+      f.appendChild(el("span", "label", q.type === "quiz" ? "Wyjaśnienie" : "Wyniki są na ekranie"));
+      f.appendChild(document.createTextNode(q.note || ""));
+      view.appendChild(f);
+      if (q.type === "quiz" && state.piece) {
+        const g = stagger(el("div", "goalnote " + (state.piece.ok ? "ok" : "no")));
+        g.appendChild(el("span", "label", "Wspólny cel sali"));
+        g.appendChild(document.createTextNode(state.piece.ok
+          ? "Sala odsłoniła element modelu: " + state.piece.title + "."
+          : "Zabrakło dobrych odpowiedzi. Ten element modelu zostaje na razie zakryty."));
+        view.appendChild(g);
+      }
+    }
+  }
+
+  // na laptopie: odpowiedź z klawiatury (A–D albo 1–4)
+  document.addEventListener("keydown", e => {
+    if (!viewQ || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase(), i = "abcdef".indexOf(k) >= 0 ? "abcdef".indexOf(k) : "123456".indexOf(k);
+    if (i >= 0 && i < viewQ.options.length && buttons[i]) { e.preventDefault(); answer(viewQ, i); }
+  });
+
+  function myPoints() { return quizQs.filter(q => myAns[q.id] === q.correct).length; }
+
+  // zaznaczenie i komunikat pod odpowiedziami: „Zapisuję…” dopóki baza nie potwierdzi
+  function paintChoice(q) {
+    if (viewQ !== q || !savedEl) return;
+    const v = q.id in pending ? pending[q.id] : myAns[q.id];
+    buttons.forEach((b, j) => b.classList.toggle("sel", v === j));
+    savedEl.classList.toggle("err", errQ === q.id);
+    if (errQ === q.id) savedEl.textContent = errMsg;
+    else if (q.id in pending) savedEl.textContent = "Zapisuję…";
+    else if (typeof myAns[q.id] === "number") savedEl.innerHTML = ICON_OK + " Zapisane. Możesz jeszcze zmienić.";
+    else savedEl.textContent = "";
+  }
+
+  function answer(q, i) {
+    pending[q.id] = i; errQ = null;
+    buttons.forEach(b => b.classList.remove("sel"));
+    if (buttons[i]) void buttons[i].offsetWidth;   // animacja zaznaczenia od nowa
+    paintChoice(q);
+    Store.set("answers/" + q.id + "/" + pid, i).then(() => {
+      if (pending[q.id] === i) delete pending[q.id];
+      paintChoice(q);
+      if (q.type === "quiz") return Store.setTime("times/" + q.id + "/" + pid).catch(() => {});
+    }).catch(() => {
+      if (pending[q.id] === i) delete pending[q.id];
+      const open = state && state.phase === "question" && Q[state.q] === q;
+      errQ = q.id;
+      errMsg = open ? "Nie udało się zapisać. Kliknij jeszcze raz." : "Ta odpowiedź nie zdążyła się zapisać przed zamknięciem pytania.";
+      if (viewQ === q) paintChoice(q);
+      else if (savedEl && state && Q[state.q] === q && myAns[q.id] == null) { savedEl.classList.add("err"); savedEl.textContent = errMsg; }
+    });
+  }
+
+  // ---------- profil: nick, kolor, krój ----------
+  let saveTimer = null;
+  function saveProfile(delay) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!prof || !QuizClean(prof.n)) return;
+      const v = { n: QuizClean(prof.n), c: prof.c, f: prof.f };
+      Store.set("names/" + pid, v).then(() => { if (nameUi) nameUi.msg.textContent = ""; }).catch(() => {
+        if (nameUi) nameUi.msg.textContent = (!state || state.phase === "lobby") ? "Nie udało się zapisać zmian. Sprawdź internet i spróbuj jeszcze raz." : "Nie udało się zapisać. Quiz już trwa, zmiany są możliwe tylko przed startem.";
+      });
+    }, delay || 0);
+  }
+  function nameCard() {
+    const c = el("div", "profile rise"); c.style.animationDelay = "80ms";
+    const top = el("div", "ptop");
+    const av = el("div", "av big");
+    const who = el("div", "who");
+    who.appendChild(el("span", "label", "Tak Cię zobaczy sala"));
+    const nm = el("b", null, "…"); who.appendChild(nm);
+    top.appendChild(av); top.appendChild(who);
+    c.appendChild(top);
+
+    const row = el("div", "nickrow");
+    const input = el("input", "nick");
+    input.type = "text"; input.maxLength = PROF.maxLen; input.placeholder = "Wpisz swój nick";
+    input.autocomplete = "off"; input.spellcheck = false; input.enterKeyHint = "done";
+    input.oninput = () => { if (!prof) return; prof.n = input.value; refreshMe(); if (QuizClean(input.value)) saveProfile(500); };
+    input.onblur = () => { if (prof && !QuizClean(input.value)) { prof.n = QuizRandomName(); input.value = prof.n; refreshMe(); saveProfile(); } };
+    input.onkeydown = e => { if (e.key === "Enter") input.blur(); };
+    const dice = el("button", "reroll"); dice.innerHTML = ICON_DICE + " Losuj";
+    dice.onclick = () => {
+      if (!prof) return;
+      prof.n = QuizRandomName(); input.value = prof.n; refreshMe(); saveProfile();
+      av.classList.remove("spin"); void av.offsetWidth; av.classList.add("spin");
+    };
+    row.appendChild(input); row.appendChild(dice);
+    c.appendChild(row);
+
+    // kolor: przycisk z kropką obecnego koloru, paleta rozwija się pod nim
+    const cbtn = el("button", "colorbtn");
+    cbtn.type = "button"; cbtn.setAttribute("aria-expanded", "false"); cbtn.setAttribute("aria-controls", "palette");
+    const cdot = el("span", "cdot");
+    const ctxt = el("span", "ctxt"); const cmain = el("b", null, "Zmień kolor"); const cname = el("small", null, "");
+    ctxt.appendChild(cmain); ctxt.appendChild(cname);
+    const carr = el("span", "carr"); carr.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    cbtn.appendChild(cdot); cbtn.appendChild(ctxt); cbtn.appendChild(carr);
+    const sw = el("div", "swatches hidden"); sw.id = "palette";
+    const swatches = [];
+    const order = PROF.colorOrder || PROF.colors.map((_, i) => i);
+    order.forEach(i => {
+      const b = el("button", "sw c" + i); b.type = "button";
+      b.setAttribute("aria-label", QuizColorName(i)); b.title = QuizColorName(i);
+      b.onclick = () => { if (!prof) return; prof.c = i; refreshMe(); saveProfile(); };
+      sw.appendChild(b); swatches[i] = b;
+    });
+    cbtn.onclick = () => {
+      const open = sw.classList.toggle("hidden") === false;
+      cbtn.setAttribute("aria-expanded", open); cbtn.classList.toggle("open", open);
+      cmain.textContent = open ? "Schowaj kolory" : "Zmień kolor";
+    };
+    c.appendChild(cbtn); c.appendChild(sw);
+
+    const fr = el("div", "fontrow");
+    const fonts = PROF.fonts.map((label, i) => {
+      const b = el("button", "fopt f" + i);
+      b.appendChild(el("span", "aa", "Aa")); b.appendChild(el("small", null, label));
+      b.onclick = () => { if (!prof) return; prof.f = i; refreshMe(); saveProfile(); };
+      fr.appendChild(b); return b;
+    });
+    c.appendChild(fr);
+    const msg = el("div", "pmsg");
+    c.appendChild(msg);
+
+    nameUi = { av, nm, input, swatches, fonts, msg, cdot, cname };
+    paintName();
+    return c;
+  }
+  function paintName() {
+    if (!nameUi || !prof) return;
+    const p = myName || QuizProfile(prof, pid, hiddenText);
+    nameUi.av.className = "av big c" + p.color; nameUi.av.textContent = p.initials;
+    nameUi.nm.textContent = p.name; nameUi.nm.className = "f" + p.font;
+    if (document.activeElement !== nameUi.input) nameUi.input.value = prof.n || "";
+    nameUi.swatches.forEach((b, i) => { b.classList.toggle("on", i === p.color); b.setAttribute("aria-pressed", i === p.color); });
+    nameUi.cdot.className = "cdot c" + p.color; nameUi.cname.textContent = "Teraz: " + QuizColorName(p.color);
+    nameUi.fonts.forEach((b, i) => { b.classList.toggle("on", i === (prof.f | 0)); b.setAttribute("aria-pressed", i === (prof.f | 0)); });
+    if (p.hidden) nameUi.msg.textContent = "Prowadzący ukrył ten nick na ekranie. Wpisz inny.";
+    else if (/ukrył/.test(nameUi.msg.textContent)) nameUi.msg.textContent = "";
+  }
+
+  function renderWait() {
+    progress.textContent = ""; pbar.style.width = "0";
+    const w = el("div", "waiting lobbyphone rise");
+    w.appendChild(el("h1", null, "Jesteś w grze"));
+    w.appendChild(el("p", null, "Ustaw nick, jeśli chcesz. Pytania pojawią się tu same."));
+    w.appendChild(nameCard());
+    // ciekawostka zamiast animacji oddechu (Balban i in., 2023, Cell Reports Medicine)
+    const tip = el("div", "tipcard");
+    tip.appendChild(el("span", "label", "Ciekawostka na start"));
+    tip.appendChild(el("b", null, "Cykliczne westchnienie"));
+    tip.appendChild(el("p", null, "Prosty sposób na stres, sprawdzony w badaniu. Jedno „westchnienie” wygląda tak:"));
+    const steps = el("ol", "steps");
+    [
+      ["Wdech nosem", " – spokojny, normalny."],
+      ["Drugi, krótki wdech nosem", " – bez wypuszczania powietrza dociągasz jeszcze trochę, aż płuca będą pełne."],
+      ["Długi wydech ustami", " – powoli, aż wypuścisz całe powietrze. Wydech ma trwać wyraźnie dłużej niż oba wdechy, np. 6 sekund albo więcej."]
+    ].forEach(([b, t]) => { const li = el("li"); li.appendChild(el("b", null, b)); li.appendChild(document.createTextNode(t)); steps.appendChild(li); });
+    tip.appendChild(steps);
+    tip.appendChild(el("p", "tipnote", "Zrób tak 2–3 razy przed startem. W badaniu Balban i in. (2023) ludzie robili to 5 minut dziennie przez miesiąc i ich nastrój poprawił się bardziej niż przy medytacji uważności."));
+    w.appendChild(tip);
+    view.appendChild(w);
+  }
+
+  function myPlace() {
+    const pod = (state && state.podium) || [];
+    for (let i = 0; i < pod.length; i++) if (pod[i] && (pod[i].pids || []).indexOf(pid) >= 0) return i + 1;
+    return 0;
+  }
+
+  function renderEnd(podium) {
+    progress.textContent = ""; pbar.style.width = "100%";
+    const pts = myPoints();
+    const place = podium ? myPlace() : 0;
+    const w = el("div", "waiting rise");
+    const sc = el("div", "score" + (place ? " gold" : ""));
+    const C = 2 * Math.PI * 80;
+    sc.innerHTML = '<svg viewBox="0 0 190 190"><circle class="bg" cx="95" cy="95" r="80"/><circle class="fg" cx="95" cy="95" r="80" stroke-dasharray="' + C + '" stroke-dashoffset="' + C + '"/></svg>';
+    const num = el("div", "num"); num.innerHTML = '<div><span>0</span><small>/' + quizQs.length + '</small></div>';
+    sc.appendChild(num);
+    w.appendChild(sc);
+    if (place) {
+      w.appendChild(el("div", "placebadge", place + ". miejsce"));
+      w.appendChild(el("h1", null, "Jesteś na podium!"));
+      w.appendChild(el("p", null, "Spójrz na ekran. Gratulacje!"));
+    } else {
+      w.appendChild(el("h1", null, pts === quizQs.length ? "Komplet!" : "Twój wynik"));
+      w.appendChild(el("p", null, podium ? "Podium jest na ekranie. Swój wynik widzisz tylko Ty." : "Widzisz go tylko Ty. Za chwilę podium na ekranie."));
+    }
+    if (state && state.pieces) {
+      const g = el("div", "goalnote ok");
+      g.appendChild(el("span", "label", "Wspólny cel sali"));
+      g.appendChild(document.createTextNode("Razem odsłoniliście " + (state.unlocked || 0) + " z " + state.pieces + " elementów modelu."));
+      w.appendChild(g);
+    }
+    if (myName) {
+      const me = el("p", "signed"); me.textContent = "Twój nick: " + myName.name; w.appendChild(me);
+    }
+    view.appendChild(w);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      sc.querySelector(".fg").style.strokeDashoffset = C * (1 - (quizQs.length ? pts / quizQs.length : 0));
+      countUp(num.querySelector("span"), 0, pts, 1100);
+    }));
+  }
+
+  function countUp(node, from, to, ms) {
+    const t0 = performance.now();
+    (function step(t) {
+      const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+      node.textContent = Math.round(from + (to - from) * e);
+      if (k < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+})();
+</script>
+</body>
+</html>
