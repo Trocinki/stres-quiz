@@ -54,6 +54,7 @@
   const stage = $("stage");
   const studentUrl = location.href.split("?")[0].split("#")[0].replace(/host\.html$/, "");
   let state = { phase: "lobby", q: 0 };
+  let readyMap = {};
   let answers = {}, times = {}, opened = {}, names = {}, playerMap = {}, players = 0, shownKey = null, ui = null;
 
   const quizQs = Q.filter(q => q.type === "quiz");
@@ -84,7 +85,7 @@
   const prof = pid => QuizProfile(names[pid], pid);
   function avatar(pid, cls) {
     const n = prof(pid);
-    const a = el("span", "av c" + n.color + (cls ? " " + cls : ""), n.initials);
+    const a = el("span", "av c" + n.color + (n.emoji ? " emo" : "") + (cls ? " " + cls : ""), n.initials);
     return a;
   }
 
@@ -100,7 +101,8 @@
   try { const code = qrcode(0, "M"); code.addData(studentUrl); code.make(); $("miniqr").querySelector(".mq").innerHTML = code.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
   catch (e) { $("miniqr").remove(); }
 
-  let started = false;
+  let started = false, timers = [];
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
   function start() {
     if (started) return; started = true;
     Q.forEach(q => Store.on("answers/" + q.id, a => { answers[q.id] = a || {}; update(); }));
@@ -108,6 +110,8 @@
     Store.on("opened", o => { opened = o || {}; });
     Store.on("state", s => { state = s || { phase: "lobby", q: 0 }; if (state.phase === "reveal" && Q[state.q]) revealed.add(Q[state.q].id); render(); });
     Store.on("names", n => { names = n || {}; updateLobby(); });
+    Store.on("reactions", onReactions);
+    Store.on("ready", r => { readyMap = r || {}; updateLobby(); });
     Store.on("players", p => {
       playerMap = p || {};
       const n = Object.keys(playerMap).length, changed = n !== players;
@@ -210,7 +214,7 @@
     armed = false; $("reset").textContent = "wyczyść wyniki";
     await setState({ phase: "lobby", q: 0, qid: "" });
     revealed.clear();
-    await Promise.all(["answers", "times", "opened", "players", "names", "removed"].map(k => Store.remove(k)));
+    await Promise.all(["answers", "times", "opened", "players", "names", "removed", "reactions", "ready"].map(k => Store.remove(k)));
   }
   $("next").onclick = next;
   $("back").onclick = back;
@@ -272,6 +276,7 @@
     $("miniqr").classList.toggle("hidden", !(p === "question" || p === "reveal"));
     if (key === shownKey) return update();
     shownKey = key;
+    timers.forEach(clearTimeout); timers = [];
     stage.innerHTML = ""; ui = {}; stage.classList.remove("tight", "tighter");
     if (p === "lobby") renderLobby();
     else if (p === "end") renderEnd();
@@ -290,6 +295,7 @@
     ui.joined = el("b", null, String(players)); ui.joined.dataset.v = players;
     ui.joinedLabel = el("span", null, osob(players) + " w grze");
     j.appendChild(ui.joined); j.appendChild(ui.joinedLabel);
+    ui.ready = el("span", "readycount"); j.appendChild(ui.ready);
     left.appendChild(j);
     ui.chips = el("div", "chips"); ui.chipMap = {};
     left.appendChild(ui.chips);
@@ -323,14 +329,22 @@
         c.title = "Kliknij, żeby usunąć tego gracza (np. duplikat po ponownym wejściu)";
         c.onclick = () => { c.blur(); confirmRemove(pid); };
       }
-      const sig = JSON.stringify([n.name, n.color, n.font]);
+      const sig = JSON.stringify([n.name, n.color, n.font, n.emoji]);
       if (c.dataset.sig !== sig) {
         c.dataset.sig = sig; c.innerHTML = "";
-        c.appendChild(el("span", "av c" + n.color, n.initials));
+        c.appendChild(el("span", "av c" + n.color + (n.emoji ? " emo" : ""), n.initials));
         c.appendChild(el("span", "f" + n.font, n.name));
         const x = el("span", "chipx"); x.innerHTML = ICON_X; c.appendChild(x);
       }
     });
+    shown.forEach(pid => ui.chipMap[pid].classList.toggle("ready", readyMap[pid] === true));
+    const nReady = ids.filter(pid => readyMap[pid] === true).length;
+    if (ui.ready) {
+      ui.ready.innerHTML = "";
+      ui.ready.appendChild(el("i")); ui.ready.appendChild(document.createTextNode("Gotowi: "));
+      ui.ready.appendChild(el("b", null, nReady + " z " + ids.length));
+      ui.ready.classList.toggle("all", ids.length > 0 && nReady === ids.length);
+    }
     let more = ui.chips.querySelector(".more");
     if (ids.length > MAX_CHIPS) {
       if (!more) { more = el("span", "chip more"); }
@@ -349,7 +363,7 @@
     const box = el("div", "mbox"); box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
     box.appendChild(el("h2", null, "Usunąć gracza?"));
     const who = el("div", "mwho");
-    who.appendChild(el("span", "av big c" + n.color, n.initials)); who.appendChild(el("span", "f" + n.font, n.name));
+    who.appendChild(el("span", "av big c" + n.color + (n.emoji ? " emo" : ""), n.initials)); who.appendChild(el("span", "f" + n.font, n.name));
     box.appendChild(who);
     box.appendChild(el("p", null, "Zniknie z listy i z licznika osób. Jeśli ta osoba ma jeszcze otwarty quiz, zobaczy na telefonie przycisk „Dołącz ponownie”."));
     const row = el("div", "mbtns");
@@ -365,7 +379,7 @@
   async function removePlayer(pid) {
     // najpierw znacznik „usunięty” (telefon wtedy nie dopisze się sam z powrotem), potem dane gracza
     await Store.set("removed/" + pid, true).catch(() => {});
-    const paths = ["players/" + pid, "names/" + pid]
+    const paths = ["players/" + pid, "names/" + pid, "ready/" + pid, "reactions/" + pid]
       .concat(Q.map(q => "answers/" + q.id + "/" + pid), quizQs.map(q => "times/" + q.id + "/" + pid));
     await Promise.all(paths.map(p => Store.remove(p).catch(() => {})));
   }
@@ -391,8 +405,9 @@
       s.appendChild(document.createTextNode(q.context));
       stage.appendChild(s);
     }
-    stage.appendChild(stagger(el("div", "kind " + q.type, q.type === "poll" ? "Ankieta · tu nie ma dobrej odpowiedzi" : "Pytanie za 1 punkt")));
+    stage.appendChild(stagger(el("div", "kind " + (q.type === "quiz" ? "quiz" : "poll"), q.label || (q.type === "quiz" ? "Pytanie za 1 punkt" : "Ankieta · tu nie ma dobrej odpowiedzi"))));
     stage.appendChild(stagger(el("div", "qtitle", q.text)));
+    if (q.type === "scale") return renderScale(q, reveal, stagger);
     const cmp = !!(q.compareWith && reveal);
     const rows = el("div", "rows");
     ui.rows = q.options.map((t, i) => {
@@ -467,6 +482,7 @@
   }
   window.addEventListener("resize", () => { if (ui && ui.q) fitStage(); });
 
+  const pieceDelay = k => 500 + k * 520;
   function renderEnd() {
     const wrap = el("div", "summary");
     const list = unlockedList();
@@ -477,34 +493,40 @@
     const sch = el("div", "schema " + (GOAL.pieces.length === 5 ? "s5" : "flow"));
     GOAL.pieces.forEach((p, k) => {
       const box = el("div", "piece p" + k + (list[k] ? " on" : " off"));
-      box.style.animationDelay = (250 + k * 180) + "ms";
+      box.style.animationDelay = pieceDelay(k) + "ms";
       const front = el("div", "pc");
       front.appendChild(el("b", null, p.title));
       front.appendChild(el("span", null, p.sub || ""));
       box.appendChild(front);
       if (!list[k]) { const lk = el("div", "lock"); lk.innerHTML = ICON_LOCK; box.appendChild(lk); }
       sch.appendChild(box);
-      if (GOAL.pieces.length !== 5 && k < GOAL.pieces.length - 1) { const a = el("div", "arrow"); a.innerHTML = ARROW; sch.appendChild(a); }
+      if (GOAL.pieces.length !== 5 && k < GOAL.pieces.length - 1) { const a = el("div", "arrow"); a.innerHTML = ARROW; a.style.animationDelay = (pieceDelay(k) + 350) + "ms"; sch.appendChild(a); }
     });
     if (GOAL.pieces.length === 5) {
-      ["a1", "a2", "a3"].forEach(c => { const a = el("div", "arrow " + c); a.innerHTML = ARROW; sch.appendChild(a); });
-      const loop = el("div", "loop"); loop.appendChild(el("span", null, "i znowu ocena")); sch.appendChild(loop);
+      // strzałki: a1 po elemencie 0 (osoba i sytuacja), a2 po ocenach (1–2), a3 po radzeniu sobie (3)
+      [["a1", 0], ["a2", 2], ["a3", 3]].forEach(([c, after]) => { const a = el("div", "arrow " + c); a.innerHTML = ARROW; a.style.animationDelay = (pieceDelay(after) + 350) + "ms"; sch.appendChild(a); });
+      const loop = el("div", "loop"); loop.style.animationDelay = (pieceDelay(4) + 450) + "ms"; loop.appendChild(el("span", null, "i znowu ocena")); sch.appendChild(loop);
     }
     wrap.appendChild(sch);
     stage.appendChild(wrap);
-    clearTimeout(ui.t);
-    setTimeout(() => sch.classList.add("showall"), 2600 + GOAL.pieces.length * 180);
+    // po wjechaniu wszystkich elementów odsłaniamy cały model (zakryte też) i strzelamy konfetti
+    later(() => { sch.classList.add("showall"); confetti({ count: n === GOAL.pieces.length ? 220 : 140 }); }, pieceDelay(GOAL.pieces.length - 1) + 1600);
   }
 
+  // kiedy pokazać miejsca (ms od wejścia na podium): 3., potem 2., na końcu 1. (telefony mają te same czasy)
+  const PODIUM_AT = PODIUM.revealAt || [6400, 3600, 900];
   function renderPodium() {
     const wrap = el("div", "podiumwrap");
     wrap.appendChild(el("h1", "rise", "Podium"));
+    const cap = el("div", "podcap rise"); wrap.appendChild(cap);
+    const capAt = (t, txt) => later(() => { cap.textContent = txt; cap.classList.remove("flash"); void cap.offsetWidth; cap.classList.add("flash"); }, t);
     const places = state.podium || [];
     const pod = el("div", "podium");
     [1, 0, 2].forEach(i => {
       const pl = places[i];
       const col = el("div", "place pl" + (i + 1) + (pl ? "" : " empty"));
-      col.style.animationDelay = (i === 2 ? 200 : i === 1 ? 900 : 1700) + "ms";
+      col.classList.add("wait");
+      later(() => { col.classList.remove("wait"); col.classList.add("go"); if (i === 0 && pl) later(() => confetti({ count: 240 }), 500); }, PODIUM_AT[i]);
       if (pl) {
         const who = el("div", "who");
         const shownP = (pl.pids || []).slice(0, 4);
@@ -523,11 +545,159 @@
       pod.appendChild(col);
     });
     wrap.appendChild(pod);
-    wrap.appendChild(el("div", "counter rise", places.length ? "Każdy swój wynik widzi na telefonie. Dzięki za grę!" : "Nikt jeszcze nie zdobył punktów."));
+    capAt(0, "Trzecie miejsce…"); capAt(PODIUM_AT[1] - 900, "Drugie miejsce…"); capAt(PODIUM_AT[0] - 1300, "I pierwsze miejsce…"); capAt(PODIUM_AT[0] + 700, "");
+    wrap.appendChild(el("div", "counter rise podthanks", places.length ? "Każdy swój wynik widzi na telefonie. Dzięki za grę!" : "Nikt jeszcze nie zdobył punktów."));
     stage.appendChild(wrap);
   }
 
+  // ---------- pytanie z dwoma suwakami: wykres punktowy ----------
+  // odpowiedź = x*11 + y; x = stawka (ocena pierwotna), y = zasoby (ocena wtórna)
+  const COLORS = QUIZ.profile.colors;
+  function renderScale(q, reveal, stagger) {
+    const wrap = stagger(el("div", "scatter" + (reveal ? " shown" : "")));
+    const yl = el("div", "yaxis"); yl.appendChild(el("b", null, (q.y.axis || q.y.label) + " →")); yl.appendChild(el("span", null, q.y.short)); wrap.appendChild(yl);
+    const plot = el("div", "plot");
+    ["zl", "zlow", "zhigh"].forEach(c => plot.appendChild(el("div", "zone " + c)));
+    const z = q.zones || {};
+    plot.appendChild(el("span", "zlab left", "← " + (z.left || "")));
+    plot.appendChild(el("span", "zlab low", (z.low || "") + " ↘"));
+    plot.appendChild(el("span", "zlab high", (z.high || "") + " ↗"));
+    const dots = el("div", "dots"); plot.appendChild(dots);
+    if (!reveal) plot.appendChild(el("div", "plotwait", "Kropki pojawią się po „Pokaż wyniki”"));
+    wrap.appendChild(plot);
+    const xl = el("div", "xaxis"); xl.appendChild(el("b", null, (q.x.axis || q.x.label) + " →")); xl.appendChild(el("span", null, q.x.short)); wrap.appendChild(xl);
+    stage.appendChild(wrap);
+    const bar = stagger(el("div", "goalrow"));
+    const ct = el("div", "counter");
+    ct.appendChild(document.createTextNode("Odpowiedzi: "));
+    ui.count = el("b", null, "0"); ct.appendChild(ui.count);
+    ui.countOf = el("span", null, ""); ct.appendChild(ui.countOf);
+    ui.allMsg = el("span", "allmsg hidden"); ui.allMsg.innerHTML = ICON_OK + " Wszyscy odpowiedzieli"; ct.appendChild(ui.allMsg);
+    bar.appendChild(ct);
+    stage.appendChild(bar);
+    if (reveal && q.note) {
+      const f = stagger(el("div", "feedback"));
+      f.appendChild(el("span", "label", "Komentarz"));
+      f.appendChild(document.createTextNode(q.note));
+      stage.appendChild(f);
+    }
+    ui.q = q; ui.reveal = reveal; ui.scale = { dots, sig: "" };
+    fitStage();
+  }
+  function updateScale() {
+    const q = ui.q, a = answers[q.id] || {};
+    const valid = Object.keys(a).filter(pid => typeof a[pid] === "number" && a[pid] >= 0 && a[pid] <= 120);
+    const total = valid.length;
+    if (String(total) !== ui.count.dataset.v) { countTo(ui.count, total); bump(ui.count); }
+    ui.countOf.textContent = players ? " z " + players : "";
+    const all = !ui.reveal && players > 0 && total >= players;
+    ui.count.parentNode.classList.toggle("all", all);
+    ui.allMsg.classList.toggle("hidden", !all);
+    if (!ui.reveal) return;
+    // grupujemy osoby z tym samym punktem: 1 osoba = kropka, 2–3 = kropki rozsunięte, 4+ = większa kropka z liczbą
+    const groups = {};
+    valid.forEach(pid => (groups[a[pid]] = groups[a[pid]] || []).push(pid));
+    const sig = JSON.stringify(groups) + JSON.stringify(valid.map(p => prof(p).color));
+    if (sig === ui.scale.sig) return;
+    ui.scale.sig = sig;
+    const box = ui.scale.dots; box.innerHTML = "";
+    const pos = v => ({ x: 6 + Math.floor(v / 11) * 8.8, y: 7 + (v % 11) * 8.6 });   // % od lewej i od dołu
+    let k = 0;
+    Object.keys(groups).sort((m, n) => groups[n].length - groups[m].length).forEach(v => {
+      const pids = groups[v], p = pos(+v), n = pids.length;
+      const delay = (200 + (k++ % 40) * 35) + "ms";
+      if (n >= 4) {
+        const cols = pids.map(pid => COLORS[prof(pid).color][1]);
+        const step = 100 / n;
+        const d = el("div", "pie");
+        d.style.left = p.x + "%"; d.style.bottom = p.y + "%";
+        const size = (3.4 + Math.sqrt(n) * 1.1).toFixed(2) + "vh";
+        d.style.width = d.style.height = size;
+        d.style.background = "conic-gradient(" + cols.map((c, i) => c + " " + (i * step) + "% " + ((i + 1) * step) + "%").join(",") + ")";
+        d.style.animationDelay = delay;
+        d.appendChild(el("b", null, String(n)));
+        d.title = n + " " + osob(n);
+        box.appendChild(d);
+        return;
+      }
+      pids.forEach((pid, i) => {
+        const d = el("div", "sdot cdot c" + prof(pid).color);
+        let dx = 0, dy = 0;
+        if (n > 1) { const ang = -Math.PI / 2 + i * 2 * Math.PI / n; dx = Math.cos(ang) * 1.5; dy = Math.sin(ang) * 1.5; }
+        d.style.left = "calc(" + p.x + "% + " + dx.toFixed(2) + "vh)"; d.style.bottom = "calc(" + p.y + "% - " + dy.toFixed(2) + "vh)";
+        d.style.animationDelay = delay;
+        const nm = prof(pid); d.title = nm.name;
+        if (nm.emoji) { d.textContent = nm.emoji; d.classList.add("emo"); }
+        box.appendChild(d);
+      });
+    });
+  }
+
+  // ---------- konfetti (bez bibliotek, rysowane na płótnie) ----------
+  function confetti(opts) {
+    opts = opts || {};
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const cv = document.createElement("canvas"); cv.className = "confetti";
+    document.body.appendChild(cv);
+    const W = cv.width = innerWidth * (devicePixelRatio || 1), H = cv.height = innerHeight * (devicePixelRatio || 1);
+    const g = cv.getContext("2d"), s = devicePixelRatio || 1;
+    const pal = ["#ff6a4d", "#ffc94a", "#2e9e6b", "#3a7bd5", "#c2417a", "#bcaee0", "#f6bd9c"];
+    const N = opts.count || 180, parts = [];
+    for (let i = 0; i < N; i++) {
+      const fromLeft = i % 2 === 0;
+      const ox = opts.center ? W / 2 : (fromLeft ? 0 : W), oy = opts.center ? H * 0.35 : H * 0.75;
+      const ang = opts.center ? Math.random() * Math.PI * 2 : (fromLeft ? -Math.PI / 2 + 0.25 + Math.random() * 0.75 : -Math.PI / 2 - 0.25 - Math.random() * 0.75);
+      const sp = (opts.center ? 6 + Math.random() * 9 : 14 + Math.random() * 12) * s;
+      parts.push({ x: ox, y: oy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, w: (6 + Math.random() * 6) * s, h: (9 + Math.random() * 8) * s,
+        r: Math.random() * 6, vr: (Math.random() - .5) * .35, c: pal[i % pal.length], wob: Math.random() * 6 });
+    }
+    const t0 = performance.now(), dur = opts.ms || 4200;
+    (function frame(t) {
+      const k = (t - t0) / dur;
+      g.clearRect(0, 0, W, H);
+      parts.forEach(p => {
+        p.vx *= 0.985; p.vy = p.vy * 0.985 + 0.32 * s; p.x += p.vx + Math.sin(p.wob += .08) * s; p.y += p.vy; p.r += p.vr;
+        g.save(); g.translate(p.x, p.y); g.rotate(p.r); g.globalAlpha = Math.max(0, Math.min(1, 1.6 - k * 1.6));
+        g.fillStyle = p.c; g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.wob))); g.restore();
+      });
+      if (k < 1) requestAnimationFrame(frame); else cv.remove();
+    })(t0);
+  }
+
+  // ---------- reakcje z telefonów: lecą po ekranie przy wynikach i na podium ----------
+  const REACT = QUIZ.reactions || [];
+  const seenReact = {};
+  let reactInit = false, flying = 0, bucket = 8, bucketT = performance.now();
+  const MAX_FLYING = 24, PER_SEC = 6;   // limit, żeby reakcje nie zalały ekranu
+  function onReactions(r) {
+    r = r || {};
+    const fresh = [];
+    Object.keys(r).forEach(pid => {
+      const v = r[pid]; if (!v || typeof v.t !== "number") return;
+      if (seenReact[pid] !== v.t) { if (reactInit) fresh.push([pid, v.i]); seenReact[pid] = v.t; }
+    });
+    reactInit = true;
+    if (!(state.phase === "reveal" || state.phase === "podium")) return;
+    fresh.forEach(([pid, i]) => flyReaction(pid, i));
+  }
+  function flyReaction(pid, i) {
+    const now = performance.now();
+    bucket = Math.min(8, bucket + (now - bucketT) / 1000 * PER_SEC); bucketT = now;
+    if (bucket < 1 || flying >= MAX_FLYING || !REACT[i]) return;
+    bucket -= 1; flying++;
+    const f = el("div", "rfly");
+    f.appendChild(el("span", "re", REACT[i]));
+    const n = prof(pid);
+    if (n.emoji) f.appendChild(el("span", "who", n.emoji));
+    f.style.left = (4 + Math.random() * 88) + "%";
+    f.style.setProperty("--dx", ((Math.random() - .5) * 14).toFixed(1) + "vw");
+    f.style.animationDuration = (3.2 + Math.random() * 1.2).toFixed(2) + "s";
+    document.body.appendChild(f);
+    setTimeout(() => { f.remove(); flying--; }, 4600);
+  }
+
   function update() {
+    if (ui && ui.scale) return updateScale();
     if (!ui || !ui.rows) return;
     const q = ui.q;
     const c = counts(q.id, q.options.length), total = c.reduce((a, b) => a + b, 0);

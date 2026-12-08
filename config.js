@@ -32,6 +32,17 @@ window.QUIZ = {
       tags: ["nieistotna", "pozytywna", "wyzwanie", "zagrożenie"],
       note: "Informacja jest dla wszystkich ta sama, a to, jak ją odbieramy, zależy od tego, kto ją ocenia. Stres to relacja osoby z sytuacją, czyli transakcja."
     },
+    // suwaki: ocena pierwotna (oś pozioma) i wtórna (oś pionowa); odpowiedź zapisana jako x*11+y (0..120)
+    {
+      id: "q0s", type: "scale",
+      context: "Dalej to samo kolokwium z całego semestru za tydzień.",
+      text: "Oceń to na dwóch suwakach.",
+      label: "Ankieta · dwa suwaki · tu nie ma dobrej odpowiedzi",
+      x: { label: "Na ile to dla Ciebie ważne, ile jest stawką?", short: "ocena pierwotna", axis: "Ile jest stawką?", min: "nic", max: "bardzo dużo" },
+      y: { label: "Na ile czujesz, że masz zasoby, żeby sobie poradzić?", short: "ocena wtórna", axis: "Na ile sobie poradzę?", min: "żadne", max: "w pełni" },
+      zones: { left: "bez znaczenia", low: "w stronę zagrożenia", high: "w stronę wyzwania" },
+      note: "Każda kropka to jedna osoba. Sytuacja ta sama, a kropki rozrzucone po wykresie: każdy inaczej ocenił, ile jest stawką (ocena pierwotna) i na ile sobie poradzi (ocena wtórna). Napisy to tylko kierunki, nie sztywne granice. Zagrożenie i wyzwanie mogą nawet występować razem."
+    },
     {
       id: "q1", type: "poll",
       context: "Dalej to samo kolokwium za tydzień.",
@@ -86,6 +97,14 @@ window.QUIZ = {
       options: ["Skoncentrowane na problemie", "Skoncentrowane na emocjach", "Skoncentrowane na unikaniu", "Skoncentrowane na znaczeniu"],
       correct: 0,
       note: "Tomek próbuje zmienić samą sytuację: określa problem i szuka informacji."
+    },
+    {
+      id: "q10b", type: "quiz",
+      label: "Przyporządkuj strategię · 1 punkt",
+      text: "Michał bardzo stresuje się wystąpieniami, więc zapisuje się na warsztaty z mówienia publicznego. Jakie to radzenie sobie?",
+      options: ["Skoncentrowane na problemie", "Skoncentrowane na emocjach"],
+      correct: 0,
+      note: "Wygląda na pracę nad sobą, ale Michał uczy się nowej umiejętności, a to zmienia samą sytuację na wystąpieniu. Według Lazarusa i Folkman radzenie sobie skoncentrowane na problemie może dotyczyć otoczenia albo samego siebie, np. nauki nowych umiejętności."
     },
     {
       id: "q11", type: "quiz",
@@ -144,7 +163,8 @@ window.QUIZ = {
   //  tiebreak: "time" = przy remisie wyżej jest ten, kto szybciej odpowiadał
   //            "none" = remis zostaje remisem (kilka osób na jednym miejscu)
   // ============================================================
-  podium: { size: 3, tiebreak: "time" },
+  //  revealAt: po ilu ms od wejścia na podium pokazuje się [1., 2., 3.] miejsce (najpierw 3., na końcu 1.)
+  podium: { size: 3, tiebreak: "time", revealAt: [6400, 3600, 900] },
 
   // ============================================================
   //  5. PROFIL GRACZA (nick, kolor, krój pisma)
@@ -165,8 +185,16 @@ window.QUIZ = {
     colorOrder: [6, 7, 0, 8, 9, 2, 5, 10, 3, 11, 1, 12, 4, 13, 14, 15],
     // z tych kolorów losuje się kolor na start (numery 0..5 przechodzą też przez stare reguły bazy)
     startColors: [0, 1, 2, 3, 4, 5],
-    fonts: ["Elegancki", "Zwykłe", "Odręczne", "Maszyna"]  // kroje: f0..f3 w style.css
+    fonts: ["Elegancki", "Zwykłe", "Odręczne", "Maszyna"],  // kroje: f0..f3 w style.css
+    // emotka-awatar: można wpisać dowolną z klawiatury, a te są do szybkiego wyboru
+    emojis: ["😀","😎","🤓","😴","🥳","🤯","😬","🙃","🤔","😇","🥲","😤","🫠","🤠","👻","🤖",
+             "🦦","🦔","🦉","🦊","🦡","🐼","🐢","🦭","🦫","🐿️","🐧","🐨","🐘","🦒","🦙","🐱",
+             "🦥","🐸","🐙","🦄","🐝","🌵","🌻","🍀","🔥","⚡","🌈","⭐","☕","🍕","📚","🧠",
+             "🎧","🎮","⚽","🎸","🚀","💡","🎯","🧘","💪","❤️","💜","💚"]
   },
+
+  // reakcje z telefonów lecące po rzutniku (przy wynikach i na podium)
+  reactions: ["👏", "😂", "😮", "🔥", "❤️", "🤯"],
 
   // losowe pseudonimy: przymiotnik [męski, żeński], zwierzak [nazwa, "m" albo "f"]
   names: {
@@ -215,6 +243,23 @@ window.QUIZ = {
     const st = document.createElement("style"); st.id = "quiz-colors"; st.textContent = css;
     document.head.appendChild(st);
   })();
+  // emotka-awatar: dokładnie jeden znak graficzny będący emoji (np. 👍🏽, 👩‍💻 i 🇵🇱 też się liczą jako jeden)
+  function graphemes(str) {
+    try { if (typeof Intl !== "undefined" && Intl.Segmenter) return Array.from(new Intl.Segmenter("pl", { granularity: "grapheme" }).segment(str), x => x.segment); } catch (e) {}
+    return Array.from(str);
+  }
+  let EMO = null;
+  try { EMO = new RegExp("\\p{Extended_Pictographic}|\\p{Regional_Indicator}", "u"); } catch (e) {}
+  function isEmoji(g) { return !!g && g.length <= 16 && (EMO ? EMO.test(g) : /[\u2600-\u27BF\uD83C-\uDBFF]/.test(g)); }
+  window.QuizEmoji = function (s) {   // "" gdy to nie jest pojedyncza emotka
+    s = String(s || "").trim(); if (!s) return "";
+    const g = graphemes(s);
+    return g.length === 1 && isEmoji(g[0]) ? g[0] : "";
+  };
+  window.QuizLastEmoji = function (s) {   // ostatnia emotka z wpisanego tekstu (np. gdy ktoś dopisał drugą)
+    const g = graphemes(String(s || "")).filter(isEmoji);
+    return g.length ? g[g.length - 1] : "";
+  };
   window.QuizColorName = function (i) { const c = P.colors[i]; return c ? c[0] : ""; };
   window.QuizClean = function (txt) { return String(txt || "").replace(/\s+/g, " ").trim().slice(0, P.maxLen); };
   // losujemy tylko pseudonimy mieszczące się w limicie długości (reguły bazy odrzucają dłuższe niż maxLen)
@@ -229,10 +274,11 @@ window.QUIZ = {
   window.QuizProfile = function (v, pid, hid) {
     if (!v || typeof v !== "object" || typeof v.n !== "string" || !v.n.trim()) {
       const name = pseudonym(hash(pid));
-      return { name, initials: initials(name), color: P.startColors[hash(pid) % P.startColors.length], font: 1, hidden: false };
+      return { name, initials: initials(name), emoji: "", color: P.startColors[hash(pid) % P.startColors.length], font: 1, hidden: false };
     }
     const hidden = hid != null && hid === v.n;
     const name = hidden ? pseudonym(hash(pid)) : window.QuizClean(v.n);
-    return { name, initials: initials(name), color: Math.abs(v.c | 0) % P.colors.length, font: hidden ? 1 : Math.abs(v.f | 0) % P.fonts.length, hidden };
+    const emoji = hidden ? "" : window.QuizEmoji(v.e);
+    return { name, initials: emoji || initials(name), emoji, color: Math.abs(v.c | 0) % P.colors.length, font: hidden ? 1 : Math.abs(v.f | 0) % P.fonts.length, hidden };
   };
 })();

@@ -50,13 +50,15 @@
   Store.setIfAbsent("names/" + pid, firstProf);
   Store.onConnected(ok => document.getElementById("conn").classList.toggle("off", !ok));
 
+  let scaleUi = null, rbar = null, rLast = 0, readyMe = false, readyUi = null;
+  const REACT = QUIZ.reactions || [];
   let state = null, shownKey = null, buttons = [], savedEl = null, viewQ = null, hadView = false;
   let prof = firstProf, myName = null, nameUi = null, removedMe = false;
   Store.on("state", s => { state = s; render(); });
   function refreshMe() {
     if (!prof) return;
     myName = QuizProfile(prof, pid);
-    meEl.className = "me av c" + myName.color; meEl.textContent = myName.initials; meEl.title = myName.name;
+    meEl.className = "me av c" + myName.color + (myName.emoji ? " emo" : ""); meEl.textContent = myName.initials; meEl.title = myName.name;
     if (nameUi) paintName();
   }
   let nameTries = 0;
@@ -75,6 +77,9 @@
     prof = v; refreshMe();
   });
   // prowadzący usunął gracza (np. duplikat): telefon pokazuje „Dołącz ponownie” zamiast quizu
+  // gotowość w poczekalni (rzutnik pokazuje, kto już ustawił nick)
+
+  Store.on("ready/" + pid, r => { readyMe = r === true; paintReady(); });
   Store.on("removed/" + pid, r => { const was = removedMe; removedMe = r === true; if (was !== removedMe) { shownKey = null; render(); } });
   function rejoin() {
     try { localStorage.removeItem("quizPid"); } catch (e) {}
@@ -103,12 +108,13 @@
     const phase = (state && state.phase) || "lobby";
     const cur = state ? Q[state.q] : null;
     // w odsłonięciu i na końcu widok zależy od odpowiedzi zapisanych w bazie, więc wchodzą do klucza
-    const extra = phase === "reveal" && cur ? String(myAns[cur.id]) : (phase === "end" || phase === "podium") ? String(myPoints()) : "";
+    const extra = phase === "reveal" && cur ? String(myAns[cur.id]) : (phase === "end" || phase === "podium") ? String(myPoints()) + ":" + myPlace() : "";
     const key = (removedMe ? "removed:" : "") + phase + ":" + (state ? state.q : "") + ":" + extra;
     if (key === shownKey) return;      // nic się nie zmieniło, nie przerysowujemy (animacje nie skaczą)
     shownKey = key;
     const wasShown = hadView; hadView = true;
-    view.innerHTML = ""; nameUi = null; viewQ = null; buttons = [];
+    view.innerHTML = ""; nameUi = null; viewQ = null; buttons = []; scaleUi = null;
+    showReactions(!removedMe && (phase === "reveal" || phase === "podium"));
     if (removedMe) return renderRemoved();
     if (phase === "lobby") return renderWait();
     if (phase === "end" || phase === "podium") return renderEnd(phase === "podium");
@@ -129,13 +135,16 @@
       s.appendChild(document.createTextNode(q.context));
       view.appendChild(s);
     }
-    view.appendChild(stagger(el("div", "kind " + q.type, q.type === "poll" ? "Ankieta · tu nie ma dobrej odpowiedzi" : "Pytanie za 1 punkt")));
+    view.appendChild(stagger(el("div", "kind " + (q.type === "quiz" ? "quiz" : "poll"), q.label || (q.type === "quiz" ? "Pytanie za 1 punkt" : "Ankieta · tu nie ma dobrej odpowiedzi"))));
     view.appendChild(stagger(el("h2", "qtitle", q.text)));
+    if (q.type === "scale") return renderScale(q, reveal, stagger);
     // werdykt nad odpowiedziami, żeby był widoczny bez przewijania
     if (reveal && q.type === "quiz") {
       const ok = my === q.correct;
       const v = stagger(el("div", "topverdict " + (ok ? "ok" : "no"), my == null ? "Bez odpowiedzi" : ok ? "Dobrze!" : "Tym razem nie"));
       if (ok) v.appendChild(el("span", "plus", "+1 pkt"));
+      const st = streakAt(state.q);
+      if (ok && st >= 2) v.appendChild(el("span", "streak", "🔥 " + st + " z rzędu"));
       view.appendChild(v);
     }
 
@@ -186,15 +195,92 @@
 
   // na laptopie: odpowiedź z klawiatury (A–D albo 1–4)
   document.addEventListener("keydown", e => {
-    if (!viewQ || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if (!viewQ || !viewQ.options || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     const k = e.key.toLowerCase(), i = "abcdef".indexOf(k) >= 0 ? "abcdef".indexOf(k) : "123456".indexOf(k);
     if (i >= 0 && i < viewQ.options.length && buttons[i]) { e.preventDefault(); answer(viewQ, i); }
   });
 
   function myPoints() { return quizQs.filter(q => myAns[q.id] === q.correct).length; }
 
+  // ---------- seria trafień: liczą się tylko pytania za punkty, ankiety ani jej nie przerywają, ani nie liczą ----------
+  function streakAt(idx) {
+    let n = 0;
+    for (let i = 0; i <= idx && i < Q.length; i++) {
+      if (Q[i].type !== "quiz") continue;
+      n = myAns[Q[i].id] === Q[i].correct ? n + 1 : 0;
+    }
+    return n;
+  }
+  function bestStreak() {
+    let n = 0, best = 0;
+    Q.forEach(q => { if (q.type !== "quiz") return; n = myAns[q.id] === q.correct ? n + 1 : 0; best = Math.max(best, n); });
+    return best;
+  }
+
+  // ---------- pytanie z dwoma suwakami (odpowiedź = x*11 + y) ----------
+  const dec = v => typeof v === "number" ? { x: Math.floor(v / 11), y: v % 11 } : null;
+  function renderScale(q, reveal, stagger) {
+    const my = dec(myAns[q.id]);
+    const box = stagger(el("div", "scalebox"));
+    const mk = (ax, key, val) => {
+      const w = el("div", "srow");
+      const head = el("div", "shead");
+      head.appendChild(el("span", "slab", ax.label));
+      const out = el("output", "sval", val == null ? "–" : String(val)); head.appendChild(out);
+      w.appendChild(head);
+      const r = el("input", "slider"); r.type = "range"; r.min = 0; r.max = 10; r.step = 1; r.value = val == null ? 5 : val;
+      r.setAttribute("aria-label", ax.label);
+      if (reveal) r.disabled = true;
+      w.appendChild(r);
+      const ends = el("div", "ends"); ends.appendChild(el("span", null, "0 · " + ax.min)); ends.appendChild(el("span", null, ax.max + " · 10")); w.appendChild(ends);
+      box.appendChild(w);
+      return { r, out, touched: val != null, w };
+    };
+    const sx = mk(q.x, "x", my ? my.x : null), sy = mk(q.y, "y", my ? my.y : null);
+    view.appendChild(box);
+    if (reveal) {
+      const f = stagger(el("div", "feedback"));
+      f.appendChild(el("span", "label", "Wyniki są na ekranie"));
+      f.appendChild(document.createTextNode(q.note || ""));
+      if (!my) box.appendChild(el("div", "saved", "Nie wysłano oceny."));
+      view.appendChild(f);
+      return;
+    }
+    const send = el("button", "btn go ssend", "Wyślij ocenę"); send.type = "button";
+    box.appendChild(send);
+    savedEl = el("div", "saved"); box.appendChild(savedEl);
+    scaleUi = { q, sx, sy, send };
+    [sx, sy].forEach(s => {
+      const touch = () => { if (!s.touched) { s.touched = true; s.w.classList.add("touched"); } s.out.textContent = s.r.value; paintScale(); };
+      s.r.addEventListener("input", touch); s.r.addEventListener("change", touch);
+      s.r.addEventListener("pointerdown", touch); s.r.addEventListener("keydown", () => setTimeout(touch, 0));
+      if (s.touched) s.w.classList.add("touched");
+    });
+    send.onclick = () => {
+      if (!sx.touched || !sy.touched) { paintScale(true); return; }
+      answer(q, (+sx.r.value) * 11 + (+sy.r.value));
+    };
+    if (errQ === q.id) errQ = null;
+    viewQ = q; paintScale();
+  }
+  function paintScale(nag) {
+    if (!scaleUi || viewQ !== scaleUi.q || !savedEl) return;
+    const q = scaleUi.q, both = scaleUi.sx.touched && scaleUi.sy.touched;
+    const cur = (+scaleUi.sx.r.value) * 11 + (+scaleUi.sy.r.value);
+    const saved = myAns[q.id];
+    scaleUi.send.disabled = q.id in pending || (both && saved === cur);
+    scaleUi.send.classList.toggle("soft", !both);
+    scaleUi.send.textContent = typeof saved === "number" ? (saved === cur ? "Wysłane" : "Wyślij zmianę") : "Wyślij ocenę";
+    savedEl.classList.toggle("err", errQ === q.id);
+    if (errQ === q.id) savedEl.textContent = errMsg;
+    else if (q.id in pending) savedEl.textContent = "Zapisuję…";
+    else if (typeof saved === "number") savedEl.innerHTML = ICON_OK + " Zapisane. Możesz jeszcze zmienić.";
+    else savedEl.textContent = both ? "" : (nag ? "Przesuń oba suwaki (może być też w miejscu, w którym są)." : "Ustaw oba suwaki i wyślij.");
+  }
+
   // zaznaczenie i komunikat pod odpowiedziami: „Zapisuję…” dopóki baza nie potwierdzi
   function paintChoice(q) {
+    if (q.type === "scale") return paintScale();
     if (viewQ !== q || !savedEl) return;
     const v = q.id in pending ? pending[q.id] : myAns[q.id];
     buttons.forEach((b, j) => b.classList.toggle("sel", v === j));
@@ -231,7 +317,10 @@
     saveTimer = setTimeout(() => {
       if (!prof || !QuizClean(prof.n)) return;
       const v = { n: QuizClean(prof.n), c: prof.c, f: prof.f };
+      if (QuizEmoji(prof.e)) v.e = QuizEmoji(prof.e);
       Store.set("names/" + pid, v).then(() => { if (nameUi) nameUi.msg.textContent = ""; }).catch(() => {
+        // starsze reguły bazy nie znają pola „e” (emotka) – wtedy zapisujemy chociaż nick, kolor i krój
+        if (v.e) { delete v.e; Store.set("names/" + pid, v).then(() => { if (nameUi) nameUi.msg.textContent = "Emotka się nie zapisała (baza jej nie przyjmuje). Nick jest zapisany."; }).catch(() => {}); return; }
         if (nameUi) nameUi.msg.textContent = (!state || state.phase === "lobby") ? "Nie udało się zapisać zmian. Sprawdź internet i spróbuj jeszcze raz." : "Nie udało się zapisać. Quiz już trwa, zmiany są możliwe tylko przed startem.";
       });
     }, delay || 0);
@@ -294,17 +383,64 @@
       fr.appendChild(b); return b;
     });
     c.appendChild(fr);
+
+    // emotka obok nicku: dowolna z klawiatury telefonu albo z listy
+    const ebtn = el("button", "colorbtn emobtn"); ebtn.type = "button"; ebtn.setAttribute("aria-expanded", "false");
+    const edot = el("span", "edot");
+    const etxt = el("span", "ctxt"); const emain = el("b", null, "Dodaj emotkę"); const ename = el("small", null, "");
+    etxt.appendChild(emain); etxt.appendChild(ename);
+    const earr = el("span", "carr"); earr.innerHTML = carr.innerHTML;
+    ebtn.appendChild(edot); ebtn.appendChild(etxt); ebtn.appendChild(earr);
+    const ep = el("div", "emopanel hidden");
+    const erow = el("div", "emorow");
+    const ein = el("input", "emoin"); ein.type = "text"; ein.placeholder = "Wpisz dowolną emotkę z klawiatury"; ein.autocomplete = "off"; ein.spellcheck = false; ein.enterKeyHint = "done";
+    ein.setAttribute("aria-label", "Twoja emotka");
+    const enone = el("button", "reroll", "Bez emotki"); enone.type = "button";
+    erow.appendChild(ein); erow.appendChild(enone); ep.appendChild(erow);
+    const ehint = el("div", "emohint", "Na telefonie przełącz klawiaturę na emotki (😊 albo 🌐). Na laptopie: Win + . (kropka). Albo wybierz z listy:");
+    ep.appendChild(ehint);
+    const egrid = el("div", "emogrid");
+    (PROF.emojis || []).forEach(em => {
+      const b = el("button", "emo", em); b.type = "button"; b.setAttribute("aria-label", "Emotka " + em);
+      b.onclick = () => setEmoji(em);
+      egrid.appendChild(b);
+    });
+    ep.appendChild(egrid);
+    function setEmoji(em) {
+      if (!prof) return;
+      prof.e = em || ""; ein.value = prof.e; refreshMe(); saveProfile();
+      av.classList.remove("spin"); void av.offsetWidth; av.classList.add("spin");
+    }
+    ein.oninput = () => {
+      const em = QuizLastEmoji(ein.value);
+      if (em) { ein.classList.remove("bad"); setEmoji(em); }
+      else if (ein.value.trim()) { ein.classList.add("bad"); msg.textContent = "To nie wygląda na emotkę. Wpisz jedną emotkę albo wybierz z listy."; }
+    };
+    ein.onblur = () => { ein.classList.remove("bad"); ein.value = QuizEmoji(prof && prof.e); if (/emotk/.test(msg.textContent)) msg.textContent = ""; };
+    ein.onkeydown = e => { if (e.key === "Enter") ein.blur(); };
+    enone.onclick = () => setEmoji("");
+    ebtn.onclick = () => {
+      const open = ep.classList.toggle("hidden") === false;
+      ebtn.setAttribute("aria-expanded", open); ebtn.classList.toggle("open", open);
+      paintName();
+    };
+    c.appendChild(ebtn); c.appendChild(ep);
     const msg = el("div", "pmsg");
     c.appendChild(msg);
 
-    nameUi = { av, nm, input, swatches, fonts, msg, cdot, cname };
+    nameUi = { av, nm, input, swatches, fonts, msg, cdot, cname, edot, emain, ename, ein, egrid, ep };
     paintName();
     return c;
   }
   function paintName() {
     if (!nameUi || !prof) return;
     const p = myName || QuizProfile(prof, pid);
-    nameUi.av.className = "av big c" + p.color; nameUi.av.textContent = p.initials;
+    nameUi.av.className = "av big c" + p.color + (p.emoji ? " emo" : ""); nameUi.av.textContent = p.initials;
+    nameUi.edot.textContent = p.emoji || "🙂"; nameUi.edot.classList.toggle("none", !p.emoji);
+    nameUi.emain.textContent = nameUi.ep.classList.contains("hidden") ? (p.emoji ? "Zmień emotkę" : "Dodaj emotkę") : "Schowaj emotki";
+    nameUi.ename.textContent = p.emoji ? "Teraz: " + p.emoji + " zamiast inicjałów" : "Teraz: inicjały";
+    if (document.activeElement !== nameUi.ein) nameUi.ein.value = p.emoji || "";
+    Array.from(nameUi.egrid.children).forEach(b => b.classList.toggle("on", b.textContent === p.emoji));
     nameUi.nm.textContent = p.name; nameUi.nm.className = "f" + p.font;
     if (document.activeElement !== nameUi.input) nameUi.input.value = prof.n || "";
     nameUi.swatches.forEach((b, i) => { b.classList.toggle("on", i === p.color); b.setAttribute("aria-pressed", i === p.color); });
@@ -312,12 +448,34 @@
     nameUi.fonts.forEach((b, i) => { b.classList.toggle("on", i === (prof.f | 0)); b.setAttribute("aria-pressed", i === (prof.f | 0)); });
   }
 
+  function paintReady() {
+    if (!readyUi || !readyUi.card.isConnected) return;
+    readyUi.card.classList.toggle("locked", readyMe);
+    readyUi.card.querySelectorAll("input,button").forEach(b => b.disabled = readyMe);
+    readyUi.rb.classList.toggle("go", !readyMe); readyUi.rb.classList.toggle("isready", readyMe);
+    readyUi.rb.innerHTML = readyMe ? '<span class="rtop">' + ICON_OK + ' Gotowe!</span><small>Kliknij, jeśli chcesz coś zmienić</small>' : "Gotowe, tak zostaje";
+    readyUi.rmsg.textContent = readyMe ? "Prowadzący widzi, że jesteś gotowy/a. Czekamy na resztę." : "Kliknij, kiedy skończysz ustawiać nick, kolor i emotkę.";
+  }
   function renderWait() {
     progress.textContent = ""; pbar.style.width = "0";
     const w = el("div", "waiting lobbyphone rise");
     w.appendChild(el("h1", null, "Jesteś w grze"));
     w.appendChild(el("p", null, "Ustaw nick, jeśli chcesz. Pytania pojawią się tu same."));
-    w.appendChild(nameCard());
+    const card = nameCard();
+    w.appendChild(card);
+    const rb = el("button", "btn go readybtn"); rb.type = "button";
+    const rmsg = el("div", "readymsg");
+    rb.onclick = () => {
+      const want = !readyMe;
+      readyMe = want; paintReady();
+      if (want) { clearTimeout(saveTimer); saveProfile(); }   // dopisujemy ostatnie zmiany nicku od razu
+      (want ? Store.set("ready/" + pid, true) : Store.remove("ready/" + pid)).catch(() => {
+        readyMe = !want; paintReady(); rmsg.textContent = "Nie udało się. Spróbuj jeszcze raz.";
+      });
+    };
+    w.appendChild(rb); w.appendChild(rmsg);
+    readyUi = { card, rb, rmsg };
+    paintReady();
     // ciekawostka zamiast animacji oddechu (Balban i in., 2023, Cell Reports Medicine)
     const tip = el("div", "tipcard");
     tip.appendChild(el("span", "label", "Ciekawostka na start"));
@@ -335,6 +493,31 @@
     view.appendChild(w);
   }
 
+  // ---------- reakcje: lecą na rzutnik (przy wynikach i na podium), najwyżej jedna na ~1,3 s ----------
+  function showReactions(on) {
+    if (!REACT.length) return;
+    if (!rbar) {
+      rbar = el("div", "reactbar hidden");
+      rbar.appendChild(el("span", "rlab", "Reaguj"));
+      REACT.forEach((em, i) => {
+        const b = el("button", "rbtn", em); b.type = "button"; b.setAttribute("aria-label", "Reakcja " + em);
+        b.onclick = () => react(i, b);
+        rbar.appendChild(b);
+      });
+      document.body.appendChild(rbar);
+    }
+    rbar.classList.toggle("hidden", !on);
+    document.body.classList.toggle("hasreact", on);
+  }
+  function react(i, b) {
+    const now = Date.now();
+    if (now - rLast < 1300) return;
+    rLast = now;
+    rbar.classList.add("cool"); setTimeout(() => rbar.classList.remove("cool"), 1300);
+    const f = el("span", "rfly", REACT[i]); b.appendChild(f); setTimeout(() => f.remove(), 900);
+    Store.react("reactions/" + pid, i).catch(() => {});
+  }
+
   function myPlace() {
     const pod = (state && state.podium) || [];
     for (let i = 0; i < pod.length; i++) if (pod[i] && (pod[i].pids || []).indexOf(pid) >= 0) return i + 1;
@@ -346,20 +529,30 @@
     const pts = myPoints();
     const place = podium ? myPlace() : 0;
     const w = el("div", "waiting rise");
-    const sc = el("div", "score" + (place ? " gold" : ""));
+    const sc = el("div", "score");
     const C = 2 * Math.PI * 80;
     sc.innerHTML = '<svg viewBox="0 0 190 190"><circle class="bg" cx="95" cy="95" r="80"/><circle class="fg" cx="95" cy="95" r="80" stroke-dasharray="' + C + '" stroke-dashoffset="' + C + '"/></svg>';
     const num = el("div", "num"); num.innerHTML = '<div><span>0</span><small>/' + quizQs.length + '</small></div>';
     sc.appendChild(num);
     w.appendChild(sc);
     if (place) {
-      w.appendChild(el("div", "placebadge", place + ". miejsce"));
-      w.appendChild(el("h1", null, "Jesteś na podium!"));
-      w.appendChild(el("p", null, "Spójrz na ekran. Gratulacje!"));
+      // miejsce pokazujemy w tym samym momencie co rzutnik (3., potem 2., na końcu 1.), żeby nie psuć napięcia
+      const at = ((QUIZ.podium && QUIZ.podium.revealAt) || [6400, 3600, 900])[place - 1] || 0;
+      const h = el("h1", null, "Podium…"), pp = el("p", null, "Patrz na ekran!");
+      w.appendChild(h); w.appendChild(pp);
+      const myKey = shownKey;
+      setTimeout(() => {
+        if (shownKey !== myKey) return;
+        const b = el("div", "placebadge", place + ". miejsce"); w.insertBefore(b, h); sc.classList.add("gold");
+        h.textContent = "Jesteś na podium!"; pp.textContent = "Gratulacje!";
+        if (typeof navigator.vibrate === "function") { try { navigator.vibrate([40, 60, 40]); } catch (e) {} }
+      }, at);
     } else {
       w.appendChild(el("h1", null, pts === quizQs.length ? "Komplet!" : "Twój wynik"));
       w.appendChild(el("p", null, podium ? "Podium jest na ekranie. Swój wynik widzisz tylko Ty." : "Widzisz go tylko Ty. Za chwilę podium na ekranie."));
     }
+    const best = bestStreak();
+    if (best >= 2) w.appendChild(el("p", "beststreak", "🔥 Najdłuższa seria: " + best + " z rzędu"));
     if (state && state.pieces) {
       const g = el("div", "goalnote ok");
       g.appendChild(el("span", "label", "Wspólny cel sali"));
