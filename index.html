@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f0e8">
 <title>stres · quiz</title>
-<link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="fonts.css?v=20261208-1830">
+<link rel="stylesheet" href="style.css?v=20261208-1830">
 </head>
 <body>
 <div class="app">
@@ -16,10 +16,12 @@
   </header>
   <div class="pbar"><i id="pbar"></i></div>
   <main id="view"></main>
+  <div class="ver"></div>
 </div>
 
-<script src="config.js"></script>
-<script src="store.js"></script>
+<script src="config.js?v=20261208-1830"></script>
+<script src="kotki.js?v=20261208-1830"></script>
+<script src="store.js?v=20261208-1830"></script>
 <script>
 (function () {
   const QUIZ = window.QUIZ, Q = QUIZ.questions;
@@ -146,6 +148,7 @@
       const st = streakAt(state.q);
       if (ok && st >= 2) v.appendChild(el("span", "streak", "🔥 " + st + " z rzędu"));
       view.appendChild(v);
+      if (my != null && !ok && window.Kotki) Kotki.pat(v);
     }
 
     const list = el("div", "choices");
@@ -289,6 +292,7 @@
     else if (q.id in pending) savedEl.textContent = "Zapisuję…";
     else if (typeof myAns[q.id] === "number") savedEl.innerHTML = ICON_OK + " Zapisane. Możesz jeszcze zmienić.";
     else savedEl.textContent = "";
+    if (window.Kotki) Kotki.sleep(savedEl, typeof myAns[q.id] === "number" && !(q.id in pending) && errQ !== q.id);
   }
 
   function answer(q, i) {
@@ -579,5 +583,6 @@
   }
 })();
 </script>
+<script>document.querySelectorAll(".ver").forEach(e => { e.textContent = (window.QUIZ && QUIZ.version) || ""; });</script>
 </body>
 </html>

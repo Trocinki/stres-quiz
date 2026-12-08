@@ -23,6 +23,8 @@ window.QUIZ_FIREBASE = {
 // ============================================================
 window.QUIZ = {
   title: "Stres według Lazarusa i Folkman",
+  version: "v1.1 · 8.12, 18:30",   // numer wersji widoczny na stronie – podbijany przy każdej zmianie
+  kotki: true,   // rysowane czarne kotki (poczekalnia, pytanie, wyniki, podium, telefon); false = wyłączone
   questions: [
     {
       id: "q0", type: "poll",
@@ -101,7 +103,7 @@ window.QUIZ = {
     {
       id: "q10b", type: "quiz",
       label: "Przyporządkuj strategię · 1 punkt",
-      text: "Michał bardzo się stresuje wystąpieniami publicznymi, więc zapisuje się na warsztaty z mówienia publicznego. Jakie to radzenie sobie?",
+      text: "Michał bardzo się stresuje przed wystąpieniami, więc zapisuje się na warsztaty z mówienia publicznego. Jakie to radzenie sobie?",
       options: ["Skoncentrowane na problemie", "Skoncentrowane na emocjach"],
       correct: 0,
       note: "Wygląda na pracę nad sobą, ale Michał uczy się nowej umiejętności, a to zmienia samą sytuację na wystąpieniu. Według Lazarusa i Folkman radzenie sobie skoncentrowane na problemie może dotyczyć otoczenia albo samego siebie, np. nauki nowych umiejętności."
@@ -131,10 +133,10 @@ window.QUIZ = {
     // ---------- Jakub: rozszerzenia ----------
     {
       id: "q14", type: "quiz",
-      text: "W której sytuacji radzenie sobie przez unikanie ma najwięcej sensu?",
-      options: ["Gdy czekamy na wynik czyjejś operacji", "Gdy zbliża się termin oddania pracy", "Gdy mamy zaległości tuż przed sesją", "Gdy w pracy narasta konflikt z szefem"],
+      text: "Kiedy unikanie myśli o problemie może być dobrym wyborem?",
+      options: ["Gdy czekamy na wynik operacji bliskiej osoby", "Gdy zbliża się termin oddania pracy", "Gdy mamy zaległości tuż przed sesją", "Gdy w pracy narasta konflikt z szefem"],
       correct: 0,
-      note: "Unikanie prawie zawsze daje chwilową ulgę, ale najmniej szkodzi wtedy, gdy i tak nic nie możemy zrobić. Przy problemach, które da się rozwiązać, może opóźniać działanie, np. prowadzić do prokrastynacji."
+      note: "Gdy na nic nie mamy wpływu, unikanie daje ulgę i niczego nie psuje. Gdy problem da się rozwiązać, unikanie tylko opóźnia działanie, np. prowadzi do prokrastynacji."
     }
   ],
 

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>stres · quiz – panel prowadzącego</title>
-<link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="style.css">
-<script src="qrcode.js"></script>
+<link rel="stylesheet" href="fonts.css?v=20261208-1830">
+<link rel="stylesheet" href="style.css?v=20261208-1830">
+<script src="qrcode.js?v=20261208-1830"></script>
 </head>
 <body>
 
@@ -32,13 +32,15 @@
     <span class="hint">albo <kbd>←</kbd><kbd>→</kbd> na klawiaturze · <kbd>M</kbd> muzyka</span>
     <span class="spacer"></span>
     <span id="demo" class="demo hidden">TRYB DEMO · wyniki nie idą do bazy, telefony studentów tego nie widzą</span>
+    <span class="ver" title="wersja strony"></span>
     <button id="reset" class="btn link">wyczyść wyniki</button>
   </div>
 </div>
 
 <audio id="bgm" src="muzyka.mp3" loop preload="auto"></audio>
-<script src="config.js"></script>
-<script src="store.js"></script>
+<script src="config.js?v=20261208-1830"></script>
+<script src="kotki.js?v=20261208-1830"></script>
+<script src="store.js?v=20261208-1830"></script>
 <script>
 (function () {
   const QUIZ = window.QUIZ, Q = QUIZ.questions;
@@ -306,6 +308,7 @@
     stage.appendChild(box);
     ui.lobby = box;
     updateLobby();
+    if (window.Kotki) Kotki.lobby(stage);
   }
 
   const MAX_CHIPS = 60;     // tylu graczy widać na liście (reszta jako „+N”)
@@ -424,7 +427,7 @@
       row.appendChild(track);
       const num = el("div", "num", ""); row.appendChild(num);
       rows.appendChild(row);
-      return { fill, before, num };
+      return { fill, before, num, row };
     });
     stage.appendChild(rows);
     if (cmp) {
@@ -521,7 +524,7 @@
       const pl = places[i];
       const col = el("div", "place pl" + (i + 1) + (pl ? "" : " empty"));
       col.classList.add("wait");
-      later(() => { col.classList.remove("wait"); col.classList.add("go"); if (i === 0 && pl) later(() => confetti({ count: 240 }), 500); }, PODIUM_AT[i]);
+      later(() => { col.classList.remove("wait"); col.classList.add("go"); if (i === 0 && pl) later(() => confetti({ count: 240 }), 500); if (i === 0 && pl && window.Kotki) later(() => Kotki.crown(block), 1300); }, PODIUM_AT[i]);
       if (pl) {
         const who = el("div", "who");
         const shownP = (pl.pids || []).slice(0, 4);
@@ -704,6 +707,10 @@
       if (r.before) r.before.style.width = (tb ? before[i] / tb * 100 : 0) + "%";
       if (show) countTo(r.num, c[i]); else r.num.textContent = "";
     });
+    if (window.Kotki) {
+      if (ui.reveal && q.type === "quiz" && ui.rows[q.correct]) Kotki.sit(ui.rows[q.correct].row);
+      if (!ui.reveal && players > 0 && total * 2 >= players) Kotki.peek(stage, q.id);
+    }
     if (String(total) !== ui.count.dataset.v) { countTo(ui.count, total); bump(ui.count); }
     ui.countOf.textContent = players ? " z " + players : "";
     const all = !ui.reveal && players > 0 && total >= players;
@@ -719,5 +726,6 @@
   });
 })();
 </script>
+<script>document.querySelectorAll(".ver").forEach(e => { e.textContent = (window.QUIZ && QUIZ.version) || ""; });</script>
 </body>
 </html>
