@@ -23,7 +23,7 @@ window.QUIZ_FIREBASE = {
 // ============================================================
 window.QUIZ = {
   title: "Stres według Lazarusa i Folkman",
-  version: "v1.2 · 8.12, 18:45",   // numer wersji widoczny na stronie – podbijany przy każdej zmianie
+  version: "v1.3 · 8.12, 19:00",   // numer wersji widoczny na stronie – podbijany przy każdej zmianie
   kotki: true,   // rysowane czarne kotki (poczekalnia, pytanie, wyniki, podium, telefon); false = wyłączone
   questions: [
     {
