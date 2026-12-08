@@ -11,30 +11,51 @@
   }
   const K = { on: ON };
 
-  // RZUTNIK, poczekalnia: kotek co ~50 s przechodzi przy dolnej krawędzi (w połowie przystaje)
+  // RZUTNIK, poczekalnia: kotek co ~50 s przechodzi przy dolnej krawędzi i w połowie przystaje.
+  // Jedna oś czasu (JS) steruje i przesuwaniem, i łapkami – łapki ruszają się tylko wtedy, gdy kotek idzie.
+  const CYCLE = 50, T1 = 11, T2 = 14.5, T3 = 24, DELAY = 3;   // sekundy: idzie do połowy, stoi, idzie dalej, przerwa
   K.lobby = function (stage) {
     if (!ON || !stage) return;
     const lane = document.createElement("div"); lane.className = "kot-lane";
     const w = mk("kot-walk", "walk"); lane.appendChild(w); stage.appendChild(lane);
-    const setW = () => lane.style.setProperty("--w", lane.clientWidth + "px");
-    setW(); window.addEventListener("resize", setW);
-    const t = setInterval(() => {
-      if (!lane.isConnected) { clearInterval(t); window.removeEventListener("resize", setW); return; }
-      const a = w.getAnimations ? w.getAnimations().find(x => x.animationName === "kotWalk") : null;
-      if (!a || a.currentTime == null) return;
-      const d = a.effect.getTiming().duration, p = (a.currentTime % d) / d;
-      w.classList.toggle("stop", p > .22 && p < .29);
-    }, 100);
+    const legA = w.querySelector(".legsA"), legB = w.querySelector(".legsB"), bob = w.querySelector(".bob");
+    const t0 = performance.now() / 1000 + DELAY;
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    (function frame() {
+      if (!lane.isConnected) return;
+      const W = lane.clientWidth, vh = window.innerHeight / 100, cw = w.offsetWidth;
+      const from = -cw - 2 * vh, mid = W * .45, to = W + 2 * vh;
+      const t = performance.now() / 1000 - t0;
+      const c = t < 0 ? -1 : t % CYCLE;
+      let x, moving = false;
+      if (c < 0 || c >= T3) x = from;
+      else if (c < T1) { x = from + (mid - from) * (c / T1); moving = true; }
+      else if (c < T2) x = mid;
+      else { x = mid + (to - mid) * ((c - T2) / (T3 - T2)); moving = true; }
+      const step = moving ? Math.floor(c / .25) % 2 : 0;
+      w.style.transform = "translateX(" + x.toFixed(1) + "px)";
+      legA.style.opacity = step ? 0 : 1; legB.style.opacity = step ? 1 : 0;
+      bob.style.transform = moving && step ? "translateY(-1.5px)" : "";
+      w.dataset.moving = moving ? 1 : 0; w.dataset.step = step;
+      requestAnimationFrame(frame);
+    })();
   };
 
-  // RZUTNIK, pytanie: raz na pytanie, gdy odpowiedziała co najmniej połowa – wygląda zza prawej krawędzi
-  let peeked = null;
+  // RZUTNIK, pytanie: raz na pytanie, gdy odpowiedziała co najmniej połowa – za każdym razem z innego miejsca
+  // [krawędź, położenie wzdłuż krawędzi w procentach]; może na chwilę przykryć tekst, po ~8 s znika
+  const SPOTS = [["right", 45], ["top", 72], ["left", 58], ["bottom", 38], ["top", 22], ["right", 18], ["bottom", 80], ["left", 26], ["top", 50], ["right", 70]];
+  const ROT = { bottom: 0, top: 180, right: -90, left: 90 };
+  let peeked = null, peekN = 0;
   K.peek = function (stage, qid) {
     if (!ON || !stage || peeked === qid) return;
     peeked = qid;
-    const box = document.createElement("div"); box.className = "kot-peekbox";
+    const [edge, pos] = SPOTS[peekN++ % SPOTS.length];
+    const box = document.createElement("div"); box.className = "kot-peekbox " + edge;
+    box.style[edge === "left" || edge === "right" ? "top" : "left"] = "calc(" + pos + "% - " + (edge === "left" || edge === "right" ? 6.5 : 6.5) + "vh)";
     const rot = document.createElement("div"); rot.className = "rot";
+    rot.style.transform = "rotate(" + ROT[edge] + "deg)";
     rot.appendChild(mk("kot-peek", "peek")); box.appendChild(rot); stage.appendChild(box);
+    box.dataset.edge = edge;
     setTimeout(() => box.remove(), 12500);
   };
   K.resetPeek = function () { peeked = null; };

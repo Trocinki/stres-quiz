@@ -591,24 +591,16 @@ canvas.confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointe
 .kot svg { display: block; width: 100%; height: auto; overflow: visible; }
 /* rzutnik: poczekalnia – przechodzi przy dolnej krawędzi */
 .kot-lane { position: absolute; left: 0; right: 0; bottom: 0; height: 9vh; overflow: hidden; pointer-events: none; z-index: 1; }
-.kot-walk { left: 0; bottom: 0; width: 13vh; transform: translateX(-16vh); animation: kotWalk 50s linear 3s infinite; }
-@keyframes kotWalk {
-  0% { transform: translateX(-16vh); }
-  22%, 29% { transform: translateX(calc(var(--w, 1000px) * .45)); }
-  48%, 100% { transform: translateX(calc(var(--w, 1000px) + 2vh)); }
-}
-.kot-walk .bob { animation: kotBob .5s steps(2) infinite; }
-.kot-walk .legsA { animation: kotLegA .5s steps(1) infinite; }
-.kot-walk .legsB { animation: kotLegB .5s steps(1) infinite; }
-.kot-walk.stop .legsA, .kot-walk.stop .legsB, .kot-walk.stop .bob { animation-play-state: paused; }
+.kot-walk { left: 0; bottom: 0; width: 13vh; transform: translateX(-30vh); }
+.kot-walk .legsB { opacity: 0; }
 .kot-walk .tail { transform-origin: 30px 56px; animation: kotTail 2.4s ease-in-out infinite; }
-@keyframes kotBob { 0% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
-@keyframes kotLegA { 0% { opacity: 1; } 50% { opacity: 0; } }
-@keyframes kotLegB { 0% { opacity: 0; } 50% { opacity: 1; } }
 @keyframes kotTail { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-9deg); } }
 /* rzutnik: pytanie – wygląda zza prawej krawędzi ekranu */
-.kot-peekbox { position: fixed; right: 0; top: 44vh; width: 10vh; height: 13vh; overflow: hidden; pointer-events: none; z-index: 3; }
-.kot-peekbox .rot { position: absolute; width: 13vh; height: 10vh; left: -1.5vh; top: 1.5vh; transform: rotate(-90deg); }
+.kot-peekbox { position: fixed; overflow: hidden; pointer-events: none; z-index: 3; width: 13vh; height: 10vh; }
+.kot-peekbox.right, .kot-peekbox.left { width: 10vh; height: 13vh; }
+.kot-peekbox.right { right: 0; } .kot-peekbox.left { left: 0; } .kot-peekbox.top { top: 0; } .kot-peekbox.bottom { bottom: 0; }
+.kot-peekbox .rot { position: absolute; width: 13vh; height: 10vh; left: 0; top: 0; }
+.kot-peekbox.right .rot, .kot-peekbox.left .rot { left: -1.5vh; top: 1.5vh; }
 .kot-peek { left: 0; bottom: 0; width: 13vh; transform: translateY(100%); animation: kotPeek 12s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes kotPeek { 0%, 8% { transform: translateY(100%); } 16%, 30% { transform: translateY(38%); } 36%, 62% { transform: translateY(2%); } 72% { transform: translateY(40%); } 80%, 100% { transform: translateY(100%); } }
 .kot-peek .pupils { animation: kotLook 12s ease-in-out both; }
