@@ -275,7 +275,7 @@
     if (errQ === q.id) savedEl.textContent = errMsg;
     else if (q.id in pending) savedEl.textContent = "Zapisuję…";
     else if (typeof saved === "number") savedEl.innerHTML = ICON_OK + " Zapisane. Możesz jeszcze zmienić.";
-    else savedEl.textContent = both ? "" : (nag ? "Przesuń oba suwaki (może być też w miejscu, w którym są)." : "Ustaw oba suwaki i wyślij.");
+    else savedEl.textContent = both ? "" : (nag ? "Dotknij obu suwaków. Mogą zostać tam, gdzie są." : "Ustaw oba suwaki i wyślij.");
   }
 
   // zaznaczenie i komunikat pod odpowiedziami: „Zapisuję…” dopóki baza nie potwierdzi

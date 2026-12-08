@@ -454,7 +454,7 @@
         msg.querySelector("b").textContent = state.piece.title;
         g.appendChild(msg);
       } else {
-        g.appendChild(el("span", "goalhint", "Cel sali: " + Math.round(GOAL.threshold * 100) + "% dobrych odsłania kawałek modelu"));
+        g.appendChild(el("span", "goalhint", "Cel sali: " + Math.round(GOAL.threshold * 100) + "% dobrych odpowiedzi odsłania kawałek modelu"));
       }
       g.appendChild(goalStrip(k, reveal));
       bar.appendChild(g);

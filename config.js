@@ -35,30 +35,30 @@ window.QUIZ = {
     // suwaki: ocena pierwotna (oś pozioma) i wtórna (oś pionowa); odpowiedź zapisana jako x*11+y (0..120)
     {
       id: "q0s", type: "scale",
-      context: "Dalej to samo kolokwium z całego semestru za tydzień.",
-      text: "Oceń to na dwóch suwakach.",
+      context: "Wciąż to samo kolokwium z całego semestru za tydzień.",
+      text: "Oceń to kolokwium na dwóch suwakach.",
       label: "Ankieta · dwa suwaki · tu nie ma dobrej odpowiedzi",
-      x: { label: "Na ile to dla Ciebie ważne, ile jest stawką?", short: "ocena pierwotna", axis: "Ile jest stawką?", min: "nic", max: "bardzo dużo" },
-      y: { label: "Na ile czujesz, że masz zasoby, żeby sobie poradzić?", short: "ocena wtórna", axis: "Na ile sobie poradzę?", min: "żadne", max: "w pełni" },
+      x: { label: "Ile możesz na tym kolokwium stracić lub zyskać?", short: "ocena pierwotna", axis: "Ile mogę stracić lub zyskać?", min: "nic", max: "bardzo dużo" },
+      y: { label: "Na ile czujesz, że dasz sobie z nim radę?", short: "ocena wtórna", axis: "Na ile dam sobie radę?", min: "wcale", max: "w pełni" },
       zones: { left: "bez znaczenia", low: "w stronę zagrożenia", high: "w stronę wyzwania" },
-      note: "Każda kropka to jedna osoba. Sytuacja ta sama, a kropki rozrzucone po wykresie: każdy inaczej ocenił, ile jest stawką (ocena pierwotna) i na ile sobie poradzi (ocena wtórna). Napisy to tylko kierunki, nie sztywne granice. Zagrożenie i wyzwanie mogą nawet występować razem."
+      note: "Każda kropka to jedna osoba (kropka z liczbą to kilka osób). Sytuacja ta sama, a kropki są rozrzucone po całym wykresie: każdy inaczej ocenił, ile może stracić lub zyskać (ocena pierwotna) i na ile da sobie radę (ocena wtórna). Napisy pokazują tylko kierunki, a nie sztywne granice. Zagrożenie i wyzwanie mogą nawet występować razem."
     },
     {
       id: "q1", type: "poll",
-      context: "Dalej to samo kolokwium za tydzień.",
-      text: "Co robisz jako pierwsze?",
+      context: "Wciąż to samo kolokwium za tydzień.",
+      text: "Co robisz najpierw?",
       options: ["Robię plan nauki", "Proszę kogoś o notatki", "Wyżalam się znajomym", "Staram się o tym nie myśleć"],
       tags: ["problem", "problem", "emocje", "emocje (unikanie)"],
-      note: "Plan i notatki zmieniają samą sytuację, więc to radzenie sobie skoncentrowane na problemie. Wyżalanie się i niemyślenie zmieniają to, jak się czujemy, więc to radzenie sobie skoncentrowane na emocjach."
+      note: "Plan i notatki zmieniają samą sytuację, więc to radzenie sobie skoncentrowane na problemie. Wyżalanie się i odsuwanie myśli zmieniają to, jak się czujemy, więc to radzenie sobie skoncentrowane na emocjach."
     },
     {
       id: "q2", type: "poll",
-      context: "Nowa informacja: kolokwium może tylko podnieść ocenę, nie obniży jej.",
+      context: "Nowa informacja: kolokwium może tylko podnieść ocenę końcową, nie może jej obniżyć.",
       text: "Jak to odbierasz teraz?",
       options: ["Jest mi to obojętne", "Cieszę się z tego", "Wyzwanie, dam radę", "Zagrożenie, boję się"],
       tags: ["nieistotna", "pozytywna", "wyzwanie", "zagrożenie"],
       compareWith: "q0",
-      note: "Kolokwium jest to samo, doszła nowa informacja i każdy ocenił sytuację jeszcze raz. To ponowna ocena, nawet jeśli komuś wyszło tak samo."
+      note: "Kolokwium jest to samo, ale doszła nowa informacja, więc każdy ocenił sytuację jeszcze raz. To ponowna ocena, nawet jeśli komuś wyszło tak samo."
     },
     // ---------- Maciej: wstęp ----------
     {
@@ -66,7 +66,7 @@ window.QUIZ = {
       text: "Podczas biegania tętno mocno rośnie, a człowiek wcale nie musi być zestresowany. Co według Lazarusa i Folkman z tego wynika?",
       options: ["Wysiłek fizyczny zawsze jest stresorem", "Tętno to najlepsza miara poziomu stresu", "Stres to głównie praca układu współczulnego", "Sama reakcja ciała nie świadczy o stresie"],
       correct: 3,
-      note: "To jeden z zarzutów wobec starszych ujęć: z samej reakcji organizmu nie da się poznać, czy ktoś jest zestresowany."
+      note: "To jeden z zarzutów wobec starszych ujęć: z samej reakcji organizmu nie da się stwierdzić, czy ktoś jest zestresowany."
     },
     {
       id: "q4", type: "quiz", piece: 0,
@@ -101,7 +101,7 @@ window.QUIZ = {
     {
       id: "q10b", type: "quiz",
       label: "Przyporządkuj strategię · 1 punkt",
-      text: "Michał bardzo stresuje się wystąpieniami, więc zapisuje się na warsztaty z mówienia publicznego. Jakie to radzenie sobie?",
+      text: "Michał bardzo się stresuje wystąpieniami publicznymi, więc zapisuje się na warsztaty z mówienia publicznego. Jakie to radzenie sobie?",
       options: ["Skoncentrowane na problemie", "Skoncentrowane na emocjach"],
       correct: 0,
       note: "Wygląda na pracę nad sobą, ale Michał uczy się nowej umiejętności, a to zmienia samą sytuację na wystąpieniu. Według Lazarusa i Folkman radzenie sobie skoncentrowane na problemie może dotyczyć otoczenia albo samego siebie, np. nauki nowych umiejętności."
@@ -109,7 +109,7 @@ window.QUIZ = {
     {
       id: "q11", type: "quiz",
       text: "Który sposób radzenia sobie jest według Lazarusa i Folkman najskuteczniejszy?",
-      options: ["Zawsze ten skoncentrowany na problemie", "Zawsze ten skoncentrowany na emocjach", "Ten, który najszybciej przynosi ulgę", "Zależy od sytuacji i zasobów człowieka"],
+      options: ["Zawsze ten skoncentrowany na problemie", "Zawsze ten skoncentrowany na emocjach", "Ten, który najszybciej przynosi ulgę", "To zależy od sytuacji i zasobów człowieka"],
       correct: 3,
       note: "Nie ma jednego uniwersalnego sposobu. Liczą się okoliczności, zasoby i skutki krótko- i długoterminowe."
     },
@@ -131,10 +131,10 @@ window.QUIZ = {
     // ---------- Jakub: rozszerzenia ----------
     {
       id: "q14", type: "quiz",
-      text: "Kiedy radzenie sobie przez unikanie może na krótko pomóc?",
+      text: "W której sytuacji radzenie sobie przez unikanie ma najwięcej sensu?",
       options: ["Gdy czekamy na wynik czyjejś operacji", "Gdy zbliża się termin oddania pracy", "Gdy mamy zaległości tuż przed sesją", "Gdy w pracy narasta konflikt z szefem"],
       correct: 0,
-      note: "Na krótko unikanie chroni, gdy i tak nic nie możemy zrobić. Przy problemach do rozwiązania prowadzi do prokrastynacji."
+      note: "Unikanie prawie zawsze daje chwilową ulgę, ale najmniej szkodzi wtedy, gdy i tak nic nie możemy zrobić. Przy problemach, które da się rozwiązać, może opóźniać działanie, np. prowadzić do prokrastynacji."
     }
   ],
 
@@ -152,7 +152,7 @@ window.QUIZ = {
       { title: "Osoba i sytuacja", sub: "spotkanie, czyli transakcja" },
       { title: "Ocena pierwotna", sub: "czy to dla mnie ważne?" },
       { title: "Ocena wtórna", sub: "co mogę z tym zrobić?" },
-      { title: "Radzenie sobie", sub: "problem albo emocje" },
+      { title: "Radzenie sobie", sub: "problem i emocje" },
       { title: "Ponowna ocena", sub: "i wszystko od nowa" }
     ]
   },
