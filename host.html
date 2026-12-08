@@ -31,7 +31,6 @@
     <button id="next" class="btn go">Start</button>
     <span class="hint">albo <kbd>←</kbd><kbd>→</kbd> na klawiaturze · <kbd>M</kbd> muzyka</span>
     <span class="spacer"></span>
-    <div id="miniqr" class="miniqr hidden"><div class="mq"></div><span>Spóźniony?<br>Zeskanuj</span></div>
     <span id="demo" class="demo hidden">TRYB DEMO · wyniki nie idą do bazy, telefony studentów tego nie widzą</span>
     <button id="reset" class="btn link">wyczyść wyniki</button>
   </div>
@@ -97,9 +96,6 @@
     catch (e) { $("loginErr").textContent = "Nie udało się zalogować. Sprawdź e-mail i hasło."; }
   };
   $("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("loginBtn").click(); });
-
-  try { const code = qrcode(0, "M"); code.addData(studentUrl); code.make(); $("miniqr").querySelector(".mq").innerHTML = code.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
-  catch (e) { $("miniqr").remove(); }
 
   let started = false, timers = [];
   const later = (fn, ms) => timers.push(setTimeout(fn, ms));
@@ -273,7 +269,6 @@
     $("pbar").style.width = p === "lobby" ? "0" : (p === "end" || p === "podium") ? "100%" : ((state.q + 1) / Q.length * 100) + "%";
     $("next").textContent = p === "lobby" ? "Start" : p === "question" ? "Pokaż wyniki" : p === "end" ? "Podium" : p === "podium" ? "Koniec" : (state.q + 1 < Q.length ? "Dalej" : "Podsumowanie");
     $("next").disabled = p === "podium";
-    $("miniqr").classList.toggle("hidden", !(p === "question" || p === "reveal"));
     if (key === shownKey) return update();
     shownKey = key;
     timers.forEach(clearTimeout); timers = [];
