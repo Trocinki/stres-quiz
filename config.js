@@ -23,7 +23,7 @@ window.QUIZ_FIREBASE = {
 // ============================================================
 window.QUIZ = {
   title: "Stres według Lazarusa i Folkman",
-  version: "v1.3 · 8.12, 19:00",   // numer wersji widoczny na stronie – podbijany przy każdej zmianie
+  version: "v1.4 · 9.12, 8:40",   // numer wersji widoczny na stronie – podbijany przy każdej zmianie
   kotki: true,   // rysowane czarne kotki (poczekalnia, pytanie, wyniki, podium, telefon); false = wyłączone
   questions: [
     {
@@ -72,7 +72,7 @@ window.QUIZ = {
     },
     {
       id: "q4", type: "quiz", piece: 0,
-      text: "Autorzy porównują transakcję osoby i otoczenia do serca, które składa się z komórek. Co ma pokazać to porównanie?",
+      text: "Lazarus i Folkman porównują transakcję osoby i otoczenia do serca, które składa się z komórek. Co ma pokazać to porównanie?",
       options: ["Całość działa inaczej niż jej części osobno", "Stres zaczyna się zawsze od reakcji serca", "Osobę i otoczenie da się opisać oddzielnie", "Stres wpływa przede wszystkim na krążenie"],
       correct: 0,
       note: "W transakcji osoba i otoczenie łączą się w nową całość. Opisanie ich oddzielnie to interakcja, nie transakcja."
